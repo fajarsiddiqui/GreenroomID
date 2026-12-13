@@ -65,7 +65,7 @@ Deno.serve(async (request) => {
     if (variantId !== existing.variant_id) return json({ error: 'variant_locked' }, 400, cors)
   }
   const values: Record<string, unknown> = { email, max_uses: maxUses, priority }
-  if (creating) values.variant_id = null
+  if (creating) values.variant_id = variantId ?? null
   if (password) values.password_enc = await encrypt(password)
   if (totp) values.totp_secret_enc = await encrypt(totp)
   const changed = Object.keys(values).filter((name) => name !== 'variant_id')

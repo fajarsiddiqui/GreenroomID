@@ -3,7 +3,6 @@ import type { FormEvent } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { getShopSupabase } from '../lib/supabase'
-import { variantLabel } from '../lib/variations'
 import ShopRefundTerms from '../components/ShopRefundTerms'
 import { saveStoredOrder } from '../lib/orderStorage'
 import { buildWhatsAppLink, shopContactQueryClient, useShopContact } from '../lib/shopContact'
@@ -159,7 +158,7 @@ function BuyerForm() {
             <section aria-label="Ringkasan pilihan" className="mb-5 rounded-greenroom-card border border-greenroom-border bg-greenroom-tint p-5">
               <h2 className="text-lg font-bold">{variant.product.name}</h2>
               <p className="mt-1 text-greenroom-muted">
-                {variantLabel(variant)}
+                {variant.option_values.length ? variant.option_values.join(' · ') : 'Produk utama'}
               </p>
               <p className="mt-2 text-xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(variant.price)}</p>
             </section>

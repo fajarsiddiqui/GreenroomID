@@ -84,3 +84,12 @@ Refund form and claim window remain pending the owner's decision.
 ## D16. Shop retention after 90 days
 This supersedes D15's 12-month assumption: delete proofs for verified/rejected/expired orders, anonymize buyer name/phone/city, and keep order rows, prices, status, payment method, and dates.
 Waiting-verification orders remain untouched. Nullable TOTP ciphertext may be cleared only for consumed private accounts whose orders are all old; password ciphertext stays because the applied column is NOT NULL.
+
+## D32. Public catalog and generic product variations
+This decision supersedes D7 for catalog presentation and overrides D20–D21 only for the public product catalog. Admin may publish products with up to two free-form option groups; each combination has its own optional price, display stock, and image. Products and combinations may omit all optional catalog values. Public Shop reads active catalog records. The checkout-disabled clause is superseded by D33. Admin product deletion uses the guarded RPC and preserves eligible historical order snapshots and immutable audit logs.
+
+## D33. QRIS checkout and automatic catalog stock delivery
+Public catalog purchases use the reactivated checkout flow: buyers submit identity/device details, reserve one available account linked to their selected catalog variation, see the active static QRIS image and exact saved variation price, and submit a payment declaration. Admin verifies or rejects each payment in Shop > Pesanan. Successful verification enables the existing secure one-time account reveal and TOTP flow. Each new catalog stock account is tied to one active variation, has one checkout use, and is managed from a separate Shop > Stok Akun tab. The existing Shop > Akun manual-link workflow only lists and creates unlinked accounts; those accounts are not checkout stock. Existing immutable audit and encrypted-secret rules continue to apply.
+
+## D34. Shop QRIS configuration
+Shop > Metode Pembayaran manages the static QRIS image used by checkout. Only QRIS is offered to buyers. This Shop-specific configuration is separate from general admin settings. The QRIS image is public for display; payment verification remains an explicit admin action before account credentials are revealed.

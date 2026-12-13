@@ -10,7 +10,8 @@ import { reportOtpCopy } from '../lib/reportOtpCopy'
 
 type Credentials = { email: string; password: string; has_totp: boolean; product_name: string;
   variant_label_parts: { account_type: string; duration_days: number; option_values: string[] }; terms: string | null }
-type Status = { status: string; variant_id: string; access_expires_at: string | null; account_revoked_at: string | null }
+type Status = { status: string; variant_id: string; access_expires_at: string | null; account_revoked_at: string | null; price?: number; expires_at?: string; paid_at?: string | null; admin_note?: string | null }
+type PaymentMethod = { id: string; name: string; qris_image_path: string | null }
 type Variant = { account_type: string; duration_days: number; option_values: string[]; product: { name: string; terms: string | null } | null }
 type WindowInfo = { server_now_ms: number; window_start_ms: number; window_end_ms: number; access_expires_at: string }
 type CodeInfo = { code: string; window_end_ms: number; server_now_ms: number }
@@ -52,6 +53,10 @@ function ResultPage({ code }: { code: string }) {
   const [order] = useState(() => readStoredOrder(code))
   const [status, setStatus] = useState<Status | null>(null)
   const [statusError, setStatusError] = useState('')
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
+  const [paymentError, setPaymentError] = useState('')
+  const [paymentBusy, setPaymentBusy] = useState(false)
+  const [paymentConfirmed, setPaymentConfirmed] = useState(false)
   const [variant, setVariant] = useState<Variant | null>(null)
   const [credentials, setCredentials] = useState<Credentials | null>(null)
   const [hasTotp, setHasTotp] = useState<boolean | undefined>(order?.has_totp)
@@ -95,7 +100,6 @@ function ResultPage({ code }: { code: string }) {
         if (error || !data) throw new Error('status_failed')
         if (!active) return
         const next = data as Status
-        if (next.status !== 'verified') { navigate(`/shop/order/${code}`, { replace: true }); return }
         setStatus(next); setStatusError('')
       } catch { if (active) setStatusError('Gagal memuat status pesanan. Mencoba lagi otomatis…') }
       finally { pending = false }
@@ -104,6 +108,23 @@ function ResultPage({ code }: { code: string }) {
     const timer = window.setInterval(() => void poll(), 3000)
     return () => { active = false; window.clearInterval(timer) }
   }, [order, code, navigate])
+  useEffect(() => {
+    let active = true
+    void getShopSupabase().from('shop_payment_methods').select('id,name,qris_image_path').eq('kind', 'qris').eq('is_active', true).order('sort_order').limit(1).maybeSingle()
+      .then(({ data }) => { if (active) setPaymentMethod(data as PaymentMethod | null) })
+    return () => { active = false }
+  }, [])
+  async function submitPayment() {
+    if (!order || !paymentMethod || !paymentConfirmed || paymentBusy) return
+    setPaymentBusy(true); setPaymentError('')
+    const { error } = await getShopSupabase().rpc('submit_payment', {
+      p_order_id: order.order_id, p_token_hash: await hashOrderToken(order.token),
+      p_paid_at: new Date().toISOString(), p_method_id: paymentMethod.id
+    })
+    setPaymentBusy(false)
+    if (error) { setPaymentError(error.message === 'order_expired' ? 'Waktu pembayaran telah habis. Kembali ke katalog untuk membuat pesanan baru.' : 'Gagal mengirim konfirmasi pembayaran. Coba lagi.'); return }
+    setStatus((current) => current ? { ...current, status: 'waiting_verification', paid_at: new Date().toISOString() } : current)
+  }
   useEffect(() => {
     if (!status?.variant_id) return
     let active = true
@@ -206,10 +227,23 @@ function ResultPage({ code }: { code: string }) {
   const terms = credentials?.terms ?? variant?.product?.terms
   const expires = windowInfo?.access_expires_at ?? status?.access_expires_at
   return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><div className="mx-auto max-w-5xl space-y-6">
-    <header><h1 className="text-3xl font-extrabold">Pembayaran terverifikasi</h1><p className="mt-2 text-greenroom-muted">Pesanan {code}</p>
+    <header><h1 className="text-3xl font-extrabold">{status?.status === 'verified' ? 'Pembayaran terverifikasi' : 'Checkout QRIS'}</h1><p className="mt-2 text-greenroom-muted">Pesanan {code}</p>
       <p>{credentials?.product_name ?? variant?.product?.name}{parts && ` · ${variantLabel(parts)}`}</p></header>
     {statusError && <p role="alert" className="text-greenroom-danger">{statusError}</p>}
     {!status && <p role="status">Memuat pesanan…</p>}
+    {status && status.status !== 'verified' && <section className={`${card} mx-auto max-w-xl space-y-4`}>
+      {status.status === 'draft' && <><h2 className="text-xl font-bold">Bayar sesuai jumlah ini</h2><p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(status.price ?? 0)}</p>
+        {paymentMethod?.qris_image_path ? <img className="mx-auto max-h-[420px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(paymentMethod.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum diatur admin.</p>}
+        <p>Pindai QRIS dan masukkan nominal persis seperti di atas. Setelah pembayaran berhasil, konfirmasikan di bawah.</p>
+        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={paymentConfirmed} onChange={(event) => setPaymentConfirmed(event.target.checked)} />Saya sudah membayar sesuai jumlah pesanan</label>
+        {paymentError && <p role="alert" className="text-greenroom-danger">{paymentError}</p>}
+        <button type="button" className={primary} disabled={!paymentMethod || !paymentConfirmed || paymentBusy} onClick={() => void submitPayment()}>{paymentBusy ? 'Mengirim…' : 'Saya sudah membayar'}</button>
+      </>}
+      {status.status === 'waiting_verification' && <><h2 className="text-xl font-bold">Menunggu verifikasi pembayaran</h2><p>Admin akan memeriksa pembayaran QRIS. Setelah terverifikasi, tautan untuk mengambil akun otomatis akan muncul di halaman ini.</p></>}
+      {status.status === 'rejected' && <><h2 className="text-xl font-bold">Pembayaran belum disetujui</h2><p>{status.admin_note ?? 'Hubungi admin untuk bantuan.'}</p>{support}</>}
+      {status.status === 'expired' && <><h2 className="text-xl font-bold">Pesanan kedaluwarsa</h2><p>Buat pesanan baru dari halaman katalog.</p><Link className={secondary} to="/shop">Kembali ke katalog</Link></>}
+      {status.status === 'draft' && status.expires_at && <p className="text-sm text-greenroom-muted">Batas pembayaran: {new Date(status.expires_at).toLocaleString('id-ID')}</p>}
+    </section>}
     {status?.status === 'verified' && status.account_revoked_at && <div role="alert" className={`${card} space-y-3`}><p className="text-greenroom-danger">{errors.account_revoked}</p>{support}</div>}
     {status?.status === 'verified' && !status.account_revoked_at && <>
       <div role="alert" className="rounded-greenroom-control border border-greenroom-border bg-greenroom-warn-bg p-4 text-greenroom-warn-ink"><strong>Akun hanya ditampilkan sekali.</strong> Catat atau salin akun di bawah, login, lalu ambil kode authenticator.</div>
