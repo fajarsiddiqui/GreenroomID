@@ -4,7 +4,7 @@ import { supabase } from '../../../../supabase'
 import ShopAdminShell from '../../components/ShopAdminShell'
 
 type Variant = { id: string; option_values: string[]; product: { name: string | null } | null }
-type Account = { id: string; variant_id: string | null; product_name: string | null; email: string; priority: number; is_active: boolean; has_password: boolean; has_totp: boolean }
+type Account = { id: string; variant_id: string; product_name: string | null; option_values: string[]; email: string; priority: number; is_active: boolean; has_password: boolean; has_totp: boolean }
 const input = 'mt-2 min-h-11 w-full rounded-xl border border-greenroom-input-border bg-white px-3 text-greenroom-ink'
 const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-4 font-bold disabled:opacity-50'
 const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
@@ -27,7 +27,7 @@ export default function AdminStokAkun() {
     setLoading(true); setError('')
     const [variantResult, accountResult] = await Promise.all([
       supabase.from('shop_variants').select('id,option_values,product:shop_products(name)').eq('is_active', true),
-      supabase.rpc('shop_admin_list_accounts')
+      supabase.rpc('shop_admin_list_catalog_stock_accounts')
     ])
     setLoading(false)
     if (variantResult.error || accountResult.error) { setError('Gagal memuat stok akun.'); return }
@@ -57,8 +57,7 @@ export default function AdminStokAkun() {
     await load()
   }
 
-  const variantById = new Map(variants.map((row) => [row.id, row]))
-  const linked = accounts.filter((row) => row.variant_id)
+  const linked = accounts
   return <ShopAdminShell>
     <header className="mb-6"><h1 className="text-3xl font-extrabold">Stok Akun</h1><p className="mt-2 text-greenroom-muted">Akun di halaman ini ditautkan ke variasi katalog untuk pemesanan dan pengiriman otomatis. Menu Akun tetap terpisah.</p></header>
     {error && <p role="alert" className="mb-4 text-greenroom-danger">{error}</p>}{success && <p role="status" className="mb-4 text-greenroom-primary">{success}</p>}
@@ -74,8 +73,8 @@ export default function AdminStokAkun() {
     </form>
     <section className="overflow-x-auto rounded-2xl border border-greenroom-border bg-white">
       <h2 className="p-5 text-xl font-bold">Akun yang terhubung ke katalog</h2>
-      {loading ? <p role="status" className="px-5 pb-5">Memuat stok…</p> : <table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Variasi katalog', 'Email', 'Sandi', 'Authenticator', 'Status', 'Aksi'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{linked.map((account) => <tr key={account.id} className="border-t border-greenroom-border"><td className="p-3">{variantById.get(account.variant_id!) ? optionLabel(variantById.get(account.variant_id)!) : account.product_name ?? 'Variasi nonaktif'}</td><td className="p-3">{account.email}</td><td className="p-3">{account.has_password ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.is_active ? 'Aktif' : 'Nonaktif'}</td><td className="p-3"><button className={button} disabled={busy} type="button" onClick={() => void toggle(account)}>{account.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button></td></tr>)}</tbody></table>}
-      {!loading && linked.length === 0 && <p className="px-5 pb-5 text-greenroom-muted">Belum ada akun yang terhubung ke katalog.</p>}
+      {loading ? <p role="status" className="px-5 pb-5">Memuat stok…</p> : <table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Variasi katalog', 'Email', 'Sandi', 'Authenticator', 'Status', 'Aksi'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{linked.map((account) => <tr key={account.id} className="border-t border-greenroom-border"><td className="p-3">{account.product_name ?? 'Produk'} · {account.option_values.join(' / ') || 'Produk utama'}</td><td className="p-3">{account.email}</td><td className="p-3">{account.has_password ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.is_active ? 'Aktif' : 'Nonaktif'}</td><td className="p-3"><button className={button} disabled={busy} type="button" onClick={() => void toggle(account)}>{account.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button></td></tr>)}</tbody></table>}
+      {!loading && linked.length === 0 && <p className="px-5 pb-5 text-greenroom-muted">Stok katalog baru masih kosong. Akun lama tetap berada di fitur Akun.</p>}
     </section>
   </ShopAdminShell>
 }
