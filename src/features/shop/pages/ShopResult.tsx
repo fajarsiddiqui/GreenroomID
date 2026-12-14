@@ -220,12 +220,21 @@ function ResultPage({ code }: { code: string }) {
   const parts = credentials?.variant_label_parts ?? variant
   const terms = credentials?.terms ?? variant?.product?.terms
   const expires = windowInfo?.access_expires_at ?? status?.access_expires_at
+  const receiptNeedsReview = !!status && status.receipt_status !== undefined && status.receipt_status !== 'matched' && status.access_status !== 'active'
+  const reviewMessage = status?.receipt_status === 'processing'
+    ? 'Bukti sedang diperiksa. Halaman ini akan diperbarui otomatis.'
+    : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status transaksi pada bukti belum berhasil.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status?.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'
+  const pageTitle = status?.receipt_status === 'processing' ? 'Membaca bukti pembayaran'
+    : receiptNeedsReview ? 'Bukti perlu ditinjau admin'
+      : status?.receipt_status === 'matched' && status.money_status !== 'confirmed' ? 'Bukti pembayaran cocok'
+        : status?.money_status === 'confirmed' ? 'Pembayaran terkonfirmasi'
+          : status?.status === 'verified' ? 'Pesanan terverifikasi' : 'Checkout QRIS'
   return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><div className="mx-auto max-w-5xl space-y-6">
-    <header><h1 className="text-3xl font-extrabold">{status?.status === 'verified' ? 'Pembayaran terverifikasi' : 'Checkout QRIS'}</h1><p className="mt-2 text-greenroom-muted">Pesanan {code}</p>
+    <header><h1 className="text-3xl font-extrabold">{pageTitle}</h1><p className="mt-2 text-greenroom-muted">Pesanan {code}</p>
       <p>{credentials?.product_name ?? variant?.product?.name}{parts && ` · ${variantLabel(parts)}`}</p></header>
     {statusError && <p role="alert" className="text-greenroom-danger">{statusError}</p>}
     {!status && <p role="status">Memuat pesanan…</p>}
-    {status && status.status !== 'verified' && <section className={`${card} mx-auto max-w-xl space-y-4`}>
+    {status && (status.status !== 'verified' || receiptNeedsReview) && <section className={`${card} mx-auto max-w-xl space-y-4`}>
       {status.status === 'draft' && <><h2 className="text-xl font-bold">Bayar sesuai jumlah ini</h2><p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(status.price ?? 0)}</p>
         {paymentMethod?.qris_image_path ? <img className="mx-auto max-h-[420px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(paymentMethod.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum diatur admin.</p>}
         <p>Pindai QRIS dan masukkan nominal persis seperti di atas. Setelah membayar, lanjutkan untuk mengunggah bukti pembayaran.</p>
@@ -234,7 +243,7 @@ function ResultPage({ code }: { code: string }) {
           onClick={(event) => { if (!paymentMethod || !paymentConfirmed) event.preventDefault() }}
           className={`${primary} ${!paymentMethod || !paymentConfirmed ? 'pointer-events-none opacity-50' : ''}`}>Lanjut unggah bukti bayar</Link>
       </>}
-      {status.status === 'waiting_verification' && <><h2 className="text-xl font-bold">{status.receipt_status === 'processing' ? 'Membaca bukti pembayaran' : 'Bukti perlu ditinjau admin'}</h2><p>{status.receipt_status === 'processing' ? 'Bukti sedang diperiksa. Halaman ini akan diperbarui otomatis.' : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status transaksi pada bukti belum berhasil.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'} Anda tidak perlu membayar ulang.</p>{support}</>}
+      {(status.status === 'waiting_verification' || receiptNeedsReview) && <><h2 className="text-xl font-bold">{status.receipt_status === 'processing' ? 'Membaca bukti pembayaran' : 'Bukti perlu ditinjau admin'}</h2><p>{reviewMessage} Anda tidak perlu membayar ulang.</p>{support}</>}
       {status.status === 'rejected' && <><h2 className="text-xl font-bold">Pembayaran belum disetujui</h2><p>{status.admin_note ?? 'Hubungi admin untuk bantuan.'}</p>{support}</>}
       {status.status === 'expired' && <><h2 className="text-xl font-bold">Pesanan kedaluwarsa</h2><p>Buat pesanan baru dari halaman katalog.</p><Link className={secondary} to="/shop">Kembali ke katalog</Link></>}
       {status.status === 'draft' && status.expires_at && <p className="text-sm text-greenroom-muted">Batas pembayaran: {new Date(status.expires_at).toLocaleString('id-ID')}</p>}
