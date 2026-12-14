@@ -105,7 +105,10 @@ function ShopProofPage() {
         setError('Analisis gagal terhubung. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.'); setNeedsAdmin(true); return
       }
       const analysis = await analysisResponse.json()
-      if (!analysisResponse.ok) { setError('Analisis tidak tersedia. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.'); setNeedsAdmin(true); return }
+      if (!analysisResponse.ok) {
+        const detail = typeof analysis.detail_code === 'string' ? ` (${analysis.detail_code})` : ''
+        setError(`Analisis tidak tersedia${detail}. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.`); setNeedsAdmin(true); return
+      }
       if (analysis.receipt_status === 'matched') { navigate(`/shop/akun/${order.order_id}`, { replace: true }); return }
       if (analysis.receipt_status === 'needs_reupload') { setError('Foto buram atau terpotong. Silakan unggah foto yang lebih jelas.'); setInfo((current) => current ? { ...current, status: 'waiting_verification', receipt_status: 'needs_reupload' } : current); return }
       const reasons: Record<string, string> = { amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status pada bukti belum menunjukkan pembayaran berhasil.', receipt_ambiguous: 'Rincian struk tidak terbaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' }

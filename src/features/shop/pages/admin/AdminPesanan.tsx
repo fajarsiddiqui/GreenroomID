@@ -9,6 +9,17 @@ const primary = 'inline-flex min-h-10 items-center justify-center rounded-xl bor
 const confirmButton = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50'
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
 
+async function functionErrorCode(error: unknown): Promise<string> {
+  const context = (error as { context?: { clone?: () => { json?: () => Promise<unknown> } } } | null)?.context
+  if (context?.clone) {
+    try {
+      const body = await context.clone().json?.() as { error?: unknown } | undefined
+      if (typeof body?.error === 'string') return body.error
+    } catch { /* Keep a safe generic message if the response has no JSON body. */ }
+  }
+  return 'request_failed'
+}
+
 export default function AdminPesanan() {
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
@@ -55,7 +66,10 @@ export default function AdminPesanan() {
     setProofBusyId(order.order_id); setError('')
     const { data, error: invokeError } = await supabase.functions.invoke('shop-admin-proof-url', { body: { order_id: order.order_id } })
     setProofBusyId('')
-    if (invokeError || typeof data?.signed_url !== 'string') { setError('Gagal membuka bukti pembayaran. Coba muat ulang pesanan.'); return }
+    if (invokeError || typeof data?.signed_url !== 'string') {
+      const code = await functionErrorCode(invokeError)
+      setError(code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti. Masuk kembali ke dashboard.' : `Bukti tidak dapat dibuka (${code}). Muat ulang, lalu coba lagi.`); return
+    }
     setProofUrlById((current) => ({ ...current, [order.order_id]: data.signed_url as string }))
   }
 
@@ -64,8 +78,11 @@ export default function AdminPesanan() {
     setProofBusyId(order.order_id); setError('')
     const { data, error: invokeError } = await supabase.functions.invoke('shop-admin-proof-url', { body: { order_id: order.order_id } })
     setProofBusyId('')
-    if (invokeError || typeof data?.signed_url !== 'string') { setError('Gagal membuka bukti pembayaran.'); return }
-    window.open(data.signed_url, '_blank', 'noopener,noreferrer')
+    if (invokeError || typeof data?.signed_url !== 'string') {
+      const code = await functionErrorCode(invokeError)
+      setError(code === 'proof_not_found' ? 'File bukti tidak ditemukan di penyimpanan.' : code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti.' : `Bukti tidak dapat dibuka (${code}).`); return
+    }
+    setProofUrlById((current) => ({ ...current, [order.order_id]: data.signed_url as string }))
   }
 
   async function revealBuyerPassword(order: ReceiptOrder) {
@@ -73,7 +90,14 @@ export default function AdminPesanan() {
     setReceiptActionId(order.order_id); setError('')
     const { data, error: invokeError } = await supabase.functions.invoke('shop-admin-buyer-password', { body: { buyer_id: order.buyer_id } })
     setReceiptActionId('')
-    if (invokeError || typeof data?.password !== 'string') { setError('Password buyer tidak dapat dibuka.'); return }
+    if (invokeError || typeof data?.password !== 'string') {
+      const code = await functionErrorCode(invokeError)
+      const message = code === 'password_decryption_failed' ? 'Password tersimpan tidak dapat didekripsi. Periksa kunci buyer di Supabase.'
+        : code === 'buyer_not_found' ? 'Data akun buyer tidak ditemukan.'
+          : code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki izin untuk melihat password.'
+            : `Password buyer tidak dapat dibuka (${code}).`
+      setError(message); return
+    }
     setRevealedBuyerPassword((current) => ({ ...current, [order.buyer_id!]: data.password }))
   }
 
@@ -123,7 +147,9 @@ export default function AdminPesanan() {
             <td className="p-3">{row.product_name ?? 'Produk'}<p>{row.option_values?.join(' / ') || 'Utama'}</p></td><td className="p-3">{money(row.price)}</td>
             <td className="max-w-64 p-3">Merchant: {String(extracted.merchant_name ?? '—')}<p>Nominal: {extracted.payment_amount_idr == null ? '—' : money(Number(extracted.payment_amount_idr))}</p><p>Waktu: {String(extracted.transaction_date ?? '—')} {String(extracted.transaction_time ?? '')}</p><p>Ref: {String(extracted.reference_number ?? '—')}</p><p>AI: {row.model_id ?? '—'} · {row.prompt_tokens ?? 0}/{row.completion_tokens ?? 0} token · ${row.billed_usd ?? '—'}</p></td>
             <td className="p-3">{row.receipt_status}{row.receipt_reason && <p className="text-xs text-greenroom-danger">{row.receipt_reason}</p>}</td><td className="p-3">{row.money_status}</td><td className="p-3">{row.access_status}{row.access_expires_at && <p className="text-xs">s.d. {new Date(row.access_expires_at).toLocaleString('id-ID')}</p>}</td>
-            <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && <button className={button} disabled={!!proofBusyId} onClick={() => void loadReceiptProof(row)}>Bukti</button>}
+            <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && (proofUrlById[row.order_id]
+              ? <a className={button} href={proofUrlById[row.order_id]} target="_blank" rel="noreferrer">Buka bukti</a>
+              : <button className={button} disabled={!!proofBusyId} onClick={() => void loadReceiptProof(row)}>{proofBusyId === row.order_id ? 'Memuat bukti…' : 'Bukti'}</button>)}
               {row.status === 'waiting_verification' && row.access_status !== 'active' && row.access_status !== 'revoked' && <button className={button} disabled={processing} onClick={() => void activateBuyerAccess(row)}>Aktifkan + link</button>}
               {row.access_status === 'active' && <button className={button} disabled={processing} onClick={() => void revokeBuyerAccess(row)}>Cabut</button>}
               {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'confirmed' && <button className={confirmButton} disabled={processing} onClick={() => void setMoney(row, 'confirmed')}>Konfirmasi uang masuk</button>}

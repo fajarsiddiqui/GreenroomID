@@ -78,11 +78,19 @@ Deno.serve(async (request) => {
     if (completionError) throw new Error('assessment_save_failed')
     return json({ ...completion, extraction: extracted }, 200, cors)
   } catch (error) {
-    console.error('shop_receipt_analysis_failed', error instanceof Error ? error.message : 'unknown')
-    if (db && assessmentId && claimed) await db.rpc('shop_complete_receipt_assessment', {
-      p_assessment_id: assessmentId, p_extraction: null, p_transaction_at: null, p_model_id: model,
-      p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: 'analysis_unavailable',
-    }).catch(() => {})
-    return json({ error: 'analysis_unavailable' }, 503, cors)
+    const reason = error instanceof Error ? error.message : 'unknown'
+    console.error('shop_receipt_analysis_failed', reason)
+    if (db && assessmentId && claimed) {
+      const { data: current } = await db.from('shop_receipt_assessments').select('state').eq('id', assessmentId).maybeSingle()
+      if (current?.state === 'processing') await db.rpc('shop_complete_receipt_assessment', {
+        p_assessment_id: assessmentId, p_extraction: null, p_transaction_at: null, p_model_id: model,
+        p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: 'analysis_unavailable',
+      }).catch(() => {})
+    }
+    const detail = reason === 'martllm_not_configured' ? 'provider_not_configured'
+      : reason.startsWith('martllm_http_') ? reason
+        : reason === 'proof_unavailable' ? reason
+          : reason === 'invalid_model_response' ? reason : 'analysis_unavailable'
+    return json({ error: 'analysis_unavailable', detail_code: detail }, 503, cors)
   }
 })

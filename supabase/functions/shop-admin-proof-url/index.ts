@@ -23,7 +23,8 @@ Deno.serve(async (request) => {
   const { data: user, error: authError } = await caller.auth.getUser(jwt)
   if (authError || !user.user) return json({ error: 'unauthorized' }, 401, cors)
   const { data: admin, error: adminError } = await caller.rpc('is_admin')
-  if (adminError || admin !== true) return json({ error: 'forbidden' }, 403, cors)
+  if (adminError) return json({ error: 'admin_check_failed' }, 500, cors)
+  if (admin !== true) return json({ error: 'forbidden' }, 403, cors)
   let body: { order_id?: unknown }
   try { body = await request.json() } catch { return json({ error: 'invalid_json' }, 400, cors) }
   if (typeof body.order_id !== 'string' || !uuid.test(body.order_id)) return json({ error: 'invalid_input' }, 400, cors)

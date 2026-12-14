@@ -20,7 +20,9 @@ Deno.serve(async (request) => {
     if (sessionError) throw new Error('session_create_failed')
     return json({ buyer_session: session }, 200, cors)
   } catch (error) {
-    console.error('shop_buyer_login_failed', error instanceof Error ? error.message : 'unknown')
-    return json({ error: 'login_failed' }, 500, cors)
+    const reason = error instanceof Error ? error.message : 'unknown'
+    console.error('shop_buyer_login_failed', reason)
+    return json({ error: reason === 'server_configuration_error' ? 'buyer_key_not_configured'
+      : reason === 'OperationError' || reason === 'invalid_ciphertext' ? 'password_decryption_failed' : 'login_failed' }, 500, cors)
   }
 })
