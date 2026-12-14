@@ -7,6 +7,7 @@ const ShopOtpUlang = lazy(() => import('./pages/ShopOtpUlang'))
 const ShopHome = lazy(() => import('./pages/ShopHome'))
 const ShopOrder = lazy(() => import('./pages/ShopOrder'))
 const ShopResult = lazy(() => import('./pages/ShopResult'))
+const ShopProof = lazy(() => import('./pages/ShopProof'))
 const AdminKatalog = lazy(() => import('./pages/admin/AdminKatalog'))
 const AdminAkun = lazy(() => import('./pages/admin/AdminAkun'))
 const AdminLog = lazy(() => import('./pages/admin/AdminLog'))
@@ -23,6 +24,7 @@ export default function ShopRoutes() {
       <Route index element={<ShopHome />} />
       <Route path="beli/:varianId" element={<ShopOrder />} />
       <Route path="order/:kode" element={<ShopResult />} />
+      <Route path="order/:kode/bukti" element={<ShopProof />} />
       <Route path="ambil/:id" element={<ShopDelivery />} />
       <Route path="otp-ulang/:id" element={<ShopOtpUlang />} />
       <Route path="admin" element={<AdminGuard />}>

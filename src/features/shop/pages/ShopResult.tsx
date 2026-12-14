@@ -54,8 +54,6 @@ function ResultPage({ code }: { code: string }) {
   const [status, setStatus] = useState<Status | null>(null)
   const [statusError, setStatusError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
-  const [paymentError, setPaymentError] = useState('')
-  const [paymentBusy, setPaymentBusy] = useState(false)
   const [paymentConfirmed, setPaymentConfirmed] = useState(false)
   const [variant, setVariant] = useState<Variant | null>(null)
   const [credentials, setCredentials] = useState<Credentials | null>(null)
@@ -114,17 +112,6 @@ function ResultPage({ code }: { code: string }) {
       .then(({ data }) => { if (active) setPaymentMethod(data as PaymentMethod | null) })
     return () => { active = false }
   }, [])
-  async function submitPayment() {
-    if (!order || !paymentMethod || !paymentConfirmed || paymentBusy) return
-    setPaymentBusy(true); setPaymentError('')
-    const { error } = await getShopSupabase().rpc('submit_payment', {
-      p_order_id: order.order_id, p_token_hash: await hashOrderToken(order.token),
-      p_paid_at: new Date().toISOString(), p_method_id: paymentMethod.id
-    })
-    setPaymentBusy(false)
-    if (error) { setPaymentError(error.message === 'order_expired' ? 'Waktu pembayaran telah habis. Kembali ke katalog untuk membuat pesanan baru.' : 'Gagal mengirim konfirmasi pembayaran. Coba lagi.'); return }
-    setStatus((current) => current ? { ...current, status: 'waiting_verification', paid_at: new Date().toISOString() } : current)
-  }
   useEffect(() => {
     if (!status?.variant_id) return
     let active = true
@@ -234,10 +221,11 @@ function ResultPage({ code }: { code: string }) {
     {status && status.status !== 'verified' && <section className={`${card} mx-auto max-w-xl space-y-4`}>
       {status.status === 'draft' && <><h2 className="text-xl font-bold">Bayar sesuai jumlah ini</h2><p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(status.price ?? 0)}</p>
         {paymentMethod?.qris_image_path ? <img className="mx-auto max-h-[420px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(paymentMethod.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum diatur admin.</p>}
-        <p>Pindai QRIS dan masukkan nominal persis seperti di atas. Setelah pembayaran berhasil, konfirmasikan di bawah.</p>
+        <p>Pindai QRIS dan masukkan nominal persis seperti di atas. Setelah membayar, lanjutkan untuk mengunggah bukti pembayaran.</p>
         <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={paymentConfirmed} onChange={(event) => setPaymentConfirmed(event.target.checked)} />Saya sudah membayar sesuai jumlah pesanan</label>
-        {paymentError && <p role="alert" className="text-greenroom-danger">{paymentError}</p>}
-        <button type="button" className={primary} disabled={!paymentMethod || !paymentConfirmed || paymentBusy} onClick={() => void submitPayment()}>{paymentBusy ? 'Mengirim…' : 'Saya sudah membayar'}</button>
+        <Link to={`/shop/order/${code}/bukti`} aria-disabled={!paymentMethod || !paymentConfirmed}
+          onClick={(event) => { if (!paymentMethod || !paymentConfirmed) event.preventDefault() }}
+          className={`${primary} ${!paymentMethod || !paymentConfirmed ? 'pointer-events-none opacity-50' : ''}`}>Lanjut unggah bukti bayar</Link>
       </>}
       {status.status === 'waiting_verification' && <><h2 className="text-xl font-bold">Menunggu verifikasi pembayaran</h2><p>Admin akan memeriksa pembayaran QRIS. Setelah terverifikasi, tautan untuk mengambil akun otomatis akan muncul di halaman ini.</p></>}
       {status.status === 'rejected' && <><h2 className="text-xl font-bold">Pembayaran belum disetujui</h2><p>{status.admin_note ?? 'Hubungi admin untuk bantuan.'}</p>{support}</>}
