@@ -1,4 +1,5 @@
 import { corsHeaders, getServiceClient, hashToken, json } from '../_shared/buyerCrypto.ts'
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void }
 const uuid = /^[0-9a-f-]{36}$/i
 const model = 'google/gemini-3.1-flash-lite'
 const schema = { type: 'object', additionalProperties: false, required: ['merchant_name','payment_amount_idr','fee_amount_idr','tip_amount_idr','transaction_date','transaction_time','timezone','transaction_status','reference_type','reference_number','readability'], properties: {
@@ -20,49 +21,45 @@ function toIso(value: any) {
   return Number.isFinite(Date.parse(timestamp)) ? new Date(timestamp).toISOString() : null
 }
 function base64(bytes: Uint8Array) { return btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join('')) }
-Deno.serve(async (request) => {
-  const cors = corsHeaders(request)
-  if (!cors) return json({ error: 'origin_not_allowed' }, 403, {})
-  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors)
-  const apiKey = Deno.env.get('MARTLLM_GREENROOMID_SHOP') ?? Deno.env.get('MARTLLM_API_KEY') ?? ''
-  let db: any; let assessmentId: string | undefined; let claimed = false
+function serviceErrorCode(reason: string, stage: string) {
+  if (reason === 'martllm_not_configured') return 'provider_not_configured'
+  if (reason === 'martllm_price_unavailable') return 'live_price_unavailable'
+  if (reason.startsWith('martllm_')) return reason.slice('martllm_'.length)
+  if (reason === 'invalid_model_response') return reason
+  if (reason === 'proof_unavailable') return reason
+  if (/timeout|timed out|abort/i.test(reason)) return `${stage}_timeout`
+  return 'analysis_unavailable'
+}
+async function saveFailure(db: any, assessmentId: string, stage: string, reason: string,
+  requestId: string | null = null, promptTokens: number | null = null,
+  completionTokens: number | null = null, billedUsd: number | null = null) {
+  const detail = serviceErrorCode(reason, stage)
+  console.error('shop_receipt_analysis_failed', JSON.stringify({ stage, detail }))
+  const { data: current } = await db.from('shop_receipt_assessments').select('state').eq('id', assessmentId).maybeSingle()
+  if (current?.state === 'processing') {
+    try {
+      const { error } = await db.rpc('shop_complete_receipt_assessment', {
+        p_assessment_id: assessmentId, p_extraction: null, p_transaction_at: null, p_model_id: model,
+        p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens,
+        p_billed_usd: billedUsd, p_service_error: detail,
+      })
+      if (error) console.error('shop_receipt_failure_save_failed', JSON.stringify({ stage, code: error.code ?? 'rpc_error' }))
+    } catch (cause) {
+      console.error('shop_receipt_failure_save_failed', JSON.stringify({ stage, error: cause instanceof Error ? cause.name : 'unknown' }))
+    }
+  }
+}
+async function analyzeAssessment(db: any, assessmentId: string, proofPath: string, apiKey: string) {
+  let stage = 'proof_download'
   let requestId: string | null = null; let promptTokens: number | null = null; let completionTokens: number | null = null; let billedUsd: number | null = null
   try {
-    const body = await request.json()
-    if (typeof body.order_id !== 'string' || !uuid.test(body.order_id) || typeof body.assessment_id !== 'string' || !uuid.test(body.assessment_id)
-      || typeof body.token !== 'string' || !/^[0-9a-f]{64}$/i.test(body.token)) return json({ error: 'invalid_input' }, 400, cors)
-    assessmentId = body.assessment_id
-    db = await getServiceClient()
-    const orderHash = await hashToken(body.token)
-    const { data: order, error: orderError } = await db.from('shop_orders').select('id,token_hash,price').eq('id', body.order_id).maybeSingle()
-    if (orderError || !order || order.token_hash !== orderHash) return json({ error: 'unauthorized' }, 401, cors)
-    const { data: assessment, error: assessmentError } = await db.from('shop_receipt_assessments').select('id,order_id,proof_path,state,image_sha256')
-      .eq('id', assessmentId).maybeSingle()
-    if (assessmentError || !assessment || assessment.order_id !== body.order_id) return json({ error: 'assessment_not_found' }, 404, cors)
-    if (assessment.state !== 'processing') return json({ receipt_status: assessment.state, reason: assessment.reason }, 200, cors)
-    const claimId = crypto.randomUUID()
-    const { data: won, error: claimError } = await db.rpc('shop_claim_receipt_analysis', { p_assessment_id: assessmentId, p_claim: claimId })
-    if (claimError) throw new Error('analysis_claim_failed')
-    if (won !== true) return json({ error: 'analysis_already_started' }, 409, cors)
-    claimed = true
-    if (!apiKey) throw new Error('martllm_not_configured')
-    const { data: file, error: fileError } = await db.storage.from('proofs').download(assessment.proof_path)
+    const { data: file, error: fileError } = await db.storage.from('proofs').download(proofPath)
     if (fileError || !file) throw new Error('proof_unavailable')
-    let marketResponse: Response
-    try { marketResponse = await fetch('https://api.martllm.com/api/v1/public/market/live', { signal: AbortSignal.timeout(8000) }) }
-    catch { throw new Error('martllm_price_unavailable') }
-    const market = await marketResponse.json().catch(() => null)
-    const marketPrice = market?.models?.[model]?.price_now
-    const promptPrice = Number(marketPrice?.input_usd_per_mtok)
-    const completionPrice = Number(marketPrice?.output_usd_per_mtok)
-    if (!marketResponse.ok || !Number.isFinite(promptPrice) || !Number.isFinite(completionPrice) || promptPrice <= 0 || completionPrice <= 0) {
-      throw new Error('martllm_price_unavailable')
-    }
-    // The key is routed to Lowest price; this 15% headroom covers live-market refresh drift.
-    const maxPrice = { prompt: Number((promptPrice * 1.15).toFixed(8)), completion: Number((completionPrice * 1.15).toFixed(8)) }
+    const maxPrice = { prompt: 0.002, completion: 0.012 }
+
     const bytes = new Uint8Array(await file.arrayBuffer())
     const contentType = file.type || 'image/jpeg'
+    stage = 'martllm_request'
     const response = await fetch('https://api.martllm.com/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(45000), headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, temperature: 0, max_tokens: 500, response_format: { type: 'json_schema', json_schema: { name: 'qris_receipt', strict: true, schema } },
@@ -82,28 +79,57 @@ Deno.serve(async (request) => {
     const extracted = typeof content === 'string' ? JSON.parse(content) : null
     if (!extracted || typeof extracted !== 'object') throw new Error('invalid_model_response')
     const transactionAt = toIso(extracted)
-    const { data: completion, error: completionError } = await db.rpc('shop_complete_receipt_assessment', {
+    stage = 'save_result'
+    const { error: completionError } = await db.rpc('shop_complete_receipt_assessment', {
       p_assessment_id: assessmentId, p_extraction: extracted, p_transaction_at: transactionAt,
       p_model_id: model, p_request_id: requestId, p_prompt_tokens: promptTokens,
       p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: null,
     })
     if (completionError) throw new Error('assessment_save_failed')
-    return json({ ...completion, extraction: extracted }, 200, cors)
+    console.log('shop_receipt_analysis_completed', JSON.stringify({ stage, requestId, promptTokens, completionTokens }))
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'unknown'
-    console.error('shop_receipt_analysis_failed', reason)
-    const detail = reason === 'martllm_not_configured' ? 'provider_not_configured'
-      : reason === 'martllm_price_unavailable' ? 'live_price_unavailable'
-        : reason.startsWith('martllm_') ? reason.slice('martllm_'.length)
-          : reason === 'proof_unavailable' ? reason
-            : reason === 'invalid_model_response' ? reason : 'analysis_unavailable'
-    if (db && assessmentId && claimed) {
-      const { data: current } = await db.from('shop_receipt_assessments').select('state').eq('id', assessmentId).maybeSingle()
-      if (current?.state === 'processing') await db.rpc('shop_complete_receipt_assessment', {
-        p_assessment_id: assessmentId, p_extraction: null, p_transaction_at: null, p_model_id: model,
-        p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: detail,
-      }).catch(() => {})
-    }
+    try { await saveFailure(db, assessmentId, stage, reason, requestId, promptTokens, completionTokens, billedUsd) }
+    catch (cause) { console.error('shop_receipt_failure_save_failed', JSON.stringify({ stage, error: cause instanceof Error ? cause.name : 'unknown' })) }
+  }
+}
+Deno.serve(async (request) => {
+  const cors = corsHeaders(request)
+  if (!cors) return json({ error: 'origin_not_allowed' }, 403, {})
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors)
+  const apiKey = Deno.env.get('MARTLLM_GREENROOMID_SHOP') ?? Deno.env.get('MARTLLM_API_KEY') ?? ''
+  let db: any; let assessmentId: string | undefined; let claimed = false
+  let stage = 'validate_request'
+  try {
+    const body = await request.json()
+    if (typeof body.order_id !== 'string' || !uuid.test(body.order_id) || typeof body.assessment_id !== 'string' || !uuid.test(body.assessment_id)
+      || typeof body.token !== 'string' || !/^[0-9a-f]{64}$/i.test(body.token)) return json({ error: 'invalid_input' }, 400, cors)
+    assessmentId = body.assessment_id
+    db = await getServiceClient(12000)
+    stage = 'load_order'
+    const orderHash = await hashToken(body.token)
+    const { data: order, error: orderError } = await db.from('shop_orders').select('id,token_hash,price').eq('id', body.order_id).maybeSingle()
+    if (orderError || !order || order.token_hash !== orderHash) return json({ error: 'unauthorized' }, 401, cors)
+    const { data: assessment, error: assessmentError } = await db.from('shop_receipt_assessments').select('id,order_id,proof_path,state,image_sha256')
+      .eq('id', assessmentId).maybeSingle()
+    if (assessmentError || !assessment || assessment.order_id !== body.order_id) return json({ error: 'assessment_not_found' }, 404, cors)
+    if (assessment.state !== 'processing') return json({ receipt_status: assessment.state, reason: assessment.reason }, 200, cors)
+    stage = 'claim_analysis'
+    const claimId = crypto.randomUUID()
+    const { data: won, error: claimError } = await db.rpc('shop_claim_receipt_analysis', { p_assessment_id: assessmentId, p_claim: claimId })
+    if (claimError) throw new Error('analysis_claim_failed')
+    if (won !== true) return json({ error: 'analysis_already_started' }, 409, cors)
+    claimed = true
+    if (!apiKey) throw new Error('martllm_not_configured')
+    stage = 'schedule_analysis'
+    EdgeRuntime.waitUntil(analyzeAssessment(db, assessmentId, assessment.proof_path, apiKey))
+    return json({ receipt_status: 'processing' }, 202, cors)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown'
+    const detail = serviceErrorCode(reason, stage)
+    console.error('shop_receipt_analysis_schedule_failed', JSON.stringify({ stage, detail }))
+    if (db && assessmentId && claimed) await saveFailure(db, assessmentId, stage, reason)
     return json({ error: 'analysis_unavailable', detail_code: detail }, 503, cors)
   }
 })
