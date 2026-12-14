@@ -93,3 +93,6 @@ Public catalog purchases use the reactivated checkout flow: buyers submit identi
 
 ## D34. Shop QRIS configuration
 Shop > Metode Pembayaran manages the static QRIS image used by checkout. Only QRIS is offered to buyers. This Shop-specific configuration is separate from general admin settings. The QRIS image is public for display; payment verification remains an explicit admin action before account credentials are revealed.
+
+## D35. Catalog stock account deletion
+Adding catalog stock requires an explicit save action. Admin may permanently delete only accounts marked as new catalog checkout stock from Shop > Stok Akun. Deletion writes the existing immutable account deletion audit and revokes access on any linked orders; the UI must confirm this consequence before deletion. Legacy accounts remain protected from this action.

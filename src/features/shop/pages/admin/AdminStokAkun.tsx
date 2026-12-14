@@ -57,6 +57,16 @@ export default function AdminStokAkun() {
     await load()
   }
 
+  async function remove(account: Account) {
+    if (busy || !window.confirm(`Hapus permanen akun ${account.email} dari stok katalog? Data akun akan dihapus. Pesanan terkait akan dicabut aksesnya.`)) return
+    setBusy(true); setError(''); setSuccess('')
+    const { data, error: rpcError } = await supabase.rpc('shop_admin_delete_catalog_stock_account', { p_account_id: account.id })
+    setBusy(false)
+    if (rpcError) { setError('Gagal menghapus akun permanen.'); return }
+    setSuccess(`Akun dihapus permanen. Pesanan terkait yang dicabut aksesnya: ${Number(data ?? 0)}.`)
+    await load()
+  }
+
   const linked = accounts
   return <ShopAdminShell>
     <header className="mb-6"><h1 className="text-3xl font-extrabold">Stok Akun</h1><p className="mt-2 text-greenroom-muted">Akun di halaman ini ditautkan ke variasi katalog untuk pemesanan dan pengiriman otomatis. Menu Akun tetap terpisah.</p></header>
@@ -69,11 +79,11 @@ export default function AdminStokAkun() {
       <label className="font-semibold">Sandi<input className={input} type="password" required autoComplete="new-password" value={password} onChange={(event) => setPassword(event.target.value)} /></label>
       <label className="font-semibold md:col-span-2">Secret authenticator (opsional)<input className={input} type="password" autoComplete="off" value={totp} onChange={(event) => setTotp(event.target.value)} /></label>
       <p className="text-sm text-greenroom-muted md:col-span-2">Sandi dan secret dienkripsi server. Setelah diverifikasi, pembeli menerima akses akun melalui checkout lama.</p>
-      <button className={primary} disabled={busy || loading || !variants.length}>{busy ? 'Menyimpan…' : 'Tambah stok akun'}</button>
+      <button type="submit" className={primary} disabled={busy || loading || !variants.length}>{busy ? 'Menyimpan…' : 'Simpan akun ke stok'}</button>
     </form>
     <section className="overflow-x-auto rounded-2xl border border-greenroom-border bg-white">
       <h2 className="p-5 text-xl font-bold">Akun yang terhubung ke katalog</h2>
-      {loading ? <p role="status" className="px-5 pb-5">Memuat stok…</p> : <table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Variasi katalog', 'Email', 'Sandi', 'Authenticator', 'Status', 'Aksi'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{linked.map((account) => <tr key={account.id} className="border-t border-greenroom-border"><td className="p-3">{account.product_name ?? 'Produk'} · {account.option_values.join(' / ') || 'Produk utama'}</td><td className="p-3">{account.email}</td><td className="p-3">{account.has_password ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.is_active ? 'Aktif' : 'Nonaktif'}</td><td className="p-3"><button className={button} disabled={busy} type="button" onClick={() => void toggle(account)}>{account.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button></td></tr>)}</tbody></table>}
+      {loading ? <p role="status" className="px-5 pb-5">Memuat stok…</p> : <table className="w-full min-w-[850px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Variasi katalog', 'Email', 'Sandi', 'Authenticator', 'Status', 'Aksi'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{linked.map((account) => <tr key={account.id} className="border-t border-greenroom-border"><td className="p-3">{account.product_name ?? 'Produk'} · {account.option_values.join(' / ') || 'Produk utama'}</td><td className="p-3">{account.email}</td><td className="p-3">{account.has_password ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.is_active ? 'Aktif' : 'Nonaktif'}</td><td className="p-3"><div className="flex flex-wrap gap-2"><button className={button} disabled={busy} type="button" onClick={() => void toggle(account)}>{account.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className={`${button} border-greenroom-danger text-greenroom-danger`} disabled={busy} type="button" onClick={() => void remove(account)}>Hapus permanen</button></div></td></tr>)}</tbody></table>}
       {!loading && linked.length === 0 && <p className="px-5 pb-5 text-greenroom-muted">Stok katalog baru masih kosong. Akun lama tetap berada di fitur Akun.</p>}
     </section>
   </ShopAdminShell>
