@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../../supabase'
 import ShopAdminShell from '../../components/ShopAdminShell'
 
-type Order = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string; created_at: string; paid_at: string; product_name: string; option_values: string[] | null; price: number; buyer_city: string; method_name: string | null }
+type Order = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; created_at: string; paid_at: string; product_name: string; option_values: string[] | null; price: number; buyer_city: string; method_name: string | null }
 const button = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-3 font-bold disabled:opacity-50'
 const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
@@ -39,7 +39,7 @@ export default function AdminPesanan() {
     {!loading && !orders.length && <p className="rounded-xl border border-greenroom-border bg-white p-5">Tidak ada pembayaran yang menunggu verifikasi.</p>}
     <div className="space-y-4">{orders.map((order) => <article key={order.order_id} className="rounded-2xl border border-greenroom-border bg-white p-5">
       <div className="flex flex-wrap justify-between gap-3"><div><h2 className="text-lg font-bold">{order.order_code} · {order.product_name}</h2><p className="text-sm text-greenroom-muted">{order.option_values?.join(' / ') || 'Produk utama'} · {money(order.price)}</p></div><p className="text-sm">{new Date(order.created_at).toLocaleString('id-ID')}</p></div>
-      <p className="mt-3">{order.buyer_name} · {order.buyer_phone} · {order.buyer_city}</p><p className="text-sm text-greenroom-muted">Dibayar {order.paid_at ? new Date(order.paid_at).toLocaleString('id-ID') : '—'} via {order.method_name ?? 'QRIS'}</p>
+      <p className="mt-3">{order.buyer_name} · {order.buyer_phone || 'WhatsApp tidak dicantumkan'} · {order.buyer_city}</p><p className="text-sm text-greenroom-muted">Dibayar {order.paid_at ? new Date(order.paid_at).toLocaleString('id-ID') : '—'} via {order.method_name ?? 'QRIS'}</p>
       <label className="mt-4 block text-sm font-semibold">Alasan penolakan<input className="mt-2 min-h-11 w-full rounded-xl border border-greenroom-input-border px-3" maxLength={500} value={reasonById[order.order_id] ?? ''} onChange={(event) => setReasonById((current) => ({ ...current, [order.order_id]: event.target.value }))} /></label>
       <div className="mt-4 flex flex-wrap gap-2"><button className={primary} type="button" disabled={!!busyId} onClick={() => void review(order, 'verify')}>{busyId === order.order_id ? 'Memproses…' : 'Verifikasi & kirim akun'}</button><button className={button} type="button" disabled={!!busyId} onClick={() => void review(order, 'reject')}>Tolak pembayaran</button></div>
     </article>)}</div>

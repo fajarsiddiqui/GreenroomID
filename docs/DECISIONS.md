@@ -96,3 +96,6 @@ Shop > Metode Pembayaran manages the static QRIS image used by checkout. Only QR
 
 ## D35. Catalog stock account deletion
 Adding catalog stock requires an explicit save action. Admin may permanently delete only accounts marked as new catalog checkout stock from Shop > Stok Akun. Deletion writes the existing immutable account deletion audit and revokes access on any linked orders; the UI must confirm this consequence before deletion. Legacy accounts remain protected from this action.
+
+## D36. Checkout buyer identity form
+Checkout collects buyer name/initial, optional WhatsApp, city, and device type plus operating system, matching the primary delivery-link identity form. WhatsApp is stored as entered after trimming, accepts any characters up to 100, and is not required. City, name, and device selection remain required.

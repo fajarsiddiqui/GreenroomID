@@ -26,7 +26,6 @@ type CreatedOrder = {
 type FieldErrors = Partial<Record<'name' | 'phone' | 'device' | 'city', string>>
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const phonePattern = /^(08|62)[0-9]{7,11}$/
 const inputClass = 'mt-2 min-h-11 w-full rounded-greenroom-control border border-greenroom-input-border bg-greenroom-bg px-3 py-3 text-greenroom-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary disabled:opacity-50'
 const buttonClass = 'inline-flex min-h-11 items-center justify-center rounded-greenroom-control border border-greenroom-input-border px-5 py-3 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary'
 
@@ -54,7 +53,8 @@ function BuyerForm() {
   })
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
-  const [device, setDevice] = useState('Komputer')
+  const [deviceType, setDeviceType] = useState<'' | 'Komputer/Desktop' | 'HP'>('')
+  const [deviceOs, setDeviceOs] = useState('')
   const [city, setCity] = useState('')
   const [errors, setErrors] = useState<FieldErrors>({})
   const [submitError, setSubmitError] = useState('')
@@ -73,12 +73,11 @@ function BuyerForm() {
     const nextErrors: FieldErrors = {}
     const buyerName = name.trim()
     const buyerPhone = phone.trim()
-    const buyerDevice = device.trim()
+    const buyerDevice = `${deviceType}${deviceOs ? ` · ${deviceOs}` : ''}`.trim()
     const buyerCity = city.trim()
     if (!buyerCity || buyerCity.length > 100) nextErrors.city = 'Isi kota/kabupaten, maksimal 100 karakter.'
     if (!buyerName || buyerName.length > 100) nextErrors.name = 'Isi nama panggilan, maksimal 100 karakter.'
-    if (!phonePattern.test(buyerPhone)) nextErrors.phone = 'Gunakan 08 atau 62, sebanyak 9–13 digit tanpa spasi.'
-    if (!buyerDevice || buyerDevice.length > 200) nextErrors.device = 'Isi perangkat yang digunakan, maksimal 200 karakter.'
+    if (!deviceType || !deviceOs) nextErrors.device = 'Pilih jenis dan sistem perangkat.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0 || !variantQuery.data) return
 
@@ -109,7 +108,7 @@ function BuyerForm() {
             }
             setSubmitError(rateMessages[error.message])
           } else if (error.message === 'invalid_phone') {
-            setErrors({ phone: 'Gunakan 08 atau 62, sebanyak 9–13 digit tanpa spasi.' })
+            setErrors({ phone: 'Nomor WhatsApp maksimal 100 karakter.' })
           } else {
             setSubmitError('Terjadi kesalahan. Coba lagi.')
           }
@@ -163,27 +162,9 @@ function BuyerForm() {
               <p className="mt-2 text-xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(variant.price)}</p>
             </section>
             <section className="rounded-greenroom-card border border-greenroom-border p-5 sm:p-8">
-              <h1 className="text-2xl font-extrabold">Daftarkan perangkat login</h1>
-              <p className="mt-2 mb-6 text-sm leading-relaxed text-greenroom-muted">
-                Akun hanya boleh dipakai di satu perangkat. Isi data di bawah dengan benar, karena data ini dipakai admin saat memverifikasi.
-              </p>
+              <h1 className="text-2xl font-extrabold">Identitas pembeli</h1>
+              <p className="mt-2 mb-6 text-sm leading-relaxed text-greenroom-muted">Isi identitas sebelum melanjutkan ke pembayaran.</p>
               <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={isSubmitting}>
-                <fieldset disabled={fieldsDisabled}>
-                  <legend className="text-sm font-bold">Jenis perangkat</legend>
-                  <div className="mt-2 flex gap-3">
-                    {['Komputer', 'HP'].map((kind) => <button key={kind} type="button" aria-pressed={device === kind}
-                      className={`${buttonClass} ${device === kind ? 'border-greenroom-primary bg-greenroom-tint' : ''}`}
-                      onClick={() => setDevice(kind)}>{kind}</button>)}
-                  </div>
-                  {errors.device && <p role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.device}</p>}
-                </fieldset>
-                <div>
-                  <label htmlFor="shop-buyer-city" className="text-sm font-bold">Kota / Kabupaten</label>
-                  <input id="shop-buyer-city" type="text" required maxLength={100} autoComplete="address-level2"
-                    className={inputClass} value={city} disabled={fieldsDisabled} aria-invalid={!!errors.city}
-                    aria-describedby={errors.city ? 'shop-city-error' : undefined} onChange={(event) => setCity(event.target.value)} />
-                  {errors.city && <p id="shop-city-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.city}</p>}
-                </div>
                 <div>
                   <label htmlFor="shop-buyer-name" className="text-sm font-bold">Nama panggilan / inisial</label>
                   <input id="shop-buyer-name" type="text" autoComplete="nickname" required maxLength={100}
@@ -193,15 +174,32 @@ function BuyerForm() {
                   {errors.name && <p id="shop-name-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.name}</p>}
                 </div>
                 <div>
-                  <label htmlFor="shop-buyer-phone" className="text-sm font-bold">Nomor WhatsApp</label>
-                  <input id="shop-buyer-phone" type="text" inputMode="tel" autoComplete="tel" required
-                    pattern="(08|62)[0-9]{7,11}" minLength={9} maxLength={13} placeholder="08xxxxxxxxx atau 62xxxxxxxxx"
+                  <label htmlFor="shop-buyer-phone" className="text-sm font-bold">Nomor HP / WhatsApp (opsional)</label>
+                  <input id="shop-buyer-phone" type="text" inputMode="tel" autoComplete="tel" maxLength={100}
                     className={inputClass} value={phone} disabled={fieldsDisabled}
                     aria-invalid={!!errors.phone} aria-describedby={`shop-phone-hint${errors.phone ? ' shop-phone-error' : ''}`}
                     onChange={(event) => setPhone(event.target.value)} />
-                  <p id="shop-phone-hint" className="mt-2 text-sm text-greenroom-muted">Admin menghubungi nomor ini bila ada kendala.</p>
+                  <p id="shop-phone-hint" className="mt-2 text-sm text-greenroom-muted">Boleh dikosongkan. Jika diisi, format nomor tidak dibatasi.</p>
                   {errors.phone && <p id="shop-phone-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.phone}</p>}
                 </div>
+                <div>
+                  <label htmlFor="shop-buyer-city" className="text-sm font-bold">Kota / Kabupaten</label>
+                  <input id="shop-buyer-city" type="text" required maxLength={100} autoComplete="address-level2"
+                    className={inputClass} value={city} disabled={fieldsDisabled} aria-invalid={!!errors.city}
+                    aria-describedby={errors.city ? 'shop-city-error' : undefined} onChange={(event) => setCity(event.target.value)} />
+                  {errors.city && <p id="shop-city-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.city}</p>}
+                </div>
+                <div role="group" aria-label="Perangkat"><p className="text-sm font-bold">Perangkat</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">{(['Komputer/Desktop', 'HP'] as const).map((option) => <button key={option} type="button" aria-pressed={deviceType === option}
+                    disabled={fieldsDisabled} className={`min-h-16 rounded-greenroom-control border p-3 text-left font-bold disabled:opacity-50 ${deviceType === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
+                    onClick={() => { setDeviceType(option); setDeviceOs('') }}>{option}</button>)}</div>
+                </div>
+                {deviceType && <div role="group" aria-label="Sistem perangkat"><p className="text-sm font-bold">Sistem perangkat</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{(deviceType === 'HP' ? ['Android', 'iOS'] : ['Windows', 'Mac', 'Linux']).map((option) => <button key={option} type="button" aria-pressed={deviceOs === option}
+                    disabled={fieldsDisabled} className={`min-h-14 rounded-greenroom-control border p-3 text-left font-bold disabled:opacity-50 ${deviceOs === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
+                    onClick={() => setDeviceOs(option)}>{option}</button>)}</div>
+                </div>}
+                {errors.device && <p role="alert" className="text-sm text-greenroom-danger">{errors.device}</p>}
                 {noStock && <p role="alert" className="text-greenroom-danger">Stok habis. Silakan pilih varian lain.</p>}
                 {submitError && <p role="alert" className="text-greenroom-danger">{submitError}</p>}
                 {rateLimited && (contactUrl ? <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={`${buttonClass} bg-white`}>Hubungi Admin</a>
