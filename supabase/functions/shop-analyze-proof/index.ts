@@ -49,12 +49,24 @@ Deno.serve(async (request) => {
     if (!apiKey) throw new Error('martllm_not_configured')
     const { data: file, error: fileError } = await db.storage.from('proofs').download(assessment.proof_path)
     if (fileError || !file) throw new Error('proof_unavailable')
+    let marketResponse: Response
+    try { marketResponse = await fetch('https://api.martllm.com/api/v1/public/market/live', { signal: AbortSignal.timeout(8000) }) }
+    catch { throw new Error('martllm_price_unavailable') }
+    const market = await marketResponse.json().catch(() => null)
+    const marketPrice = market?.models?.[model]?.price_now
+    const promptPrice = Number(marketPrice?.input_usd_per_mtok)
+    const completionPrice = Number(marketPrice?.output_usd_per_mtok)
+    if (!marketResponse.ok || !Number.isFinite(promptPrice) || !Number.isFinite(completionPrice) || promptPrice <= 0 || completionPrice <= 0) {
+      throw new Error('martllm_price_unavailable')
+    }
+    // The key is routed to Lowest price; this 15% headroom covers live-market refresh drift.
+    const maxPrice = { prompt: Number((promptPrice * 1.15).toFixed(8)), completion: Number((completionPrice * 1.15).toFixed(8)) }
     const bytes = new Uint8Array(await file.arrayBuffer())
     const contentType = file.type || 'image/jpeg'
     const response = await fetch('https://api.martllm.com/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(45000), headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, temperature: 0, max_tokens: 500, response_format: { type: 'json_schema', json_schema: { name: 'qris_receipt', strict: true, schema } },
-        provider: { max_price: { prompt: 0.002, completion: 0.012 }, allow_fallbacks: false }, store: false,
+        provider: { sort: 'price', max_price: maxPrice, allow_fallbacks: false }, store: false,
         messages: [{ role: 'system', content: 'Baca bukti transaksi QRIS. Hanya ekstrak hal yang terlihat jelas. Merchant adalah penerima/merchant, bukan nama aplikasi pembayaran atau pengakuisisi. Ambil nominal pembayaran pokok; pisahkan biaya admin dan tip. Jangan menebak. Tanggal keluaran ISO YYYY-MM-DD, waktu 24 jam HH:mm:ss. Status success hanya bila bukti menyatakan berhasil. Isi yang tidak terbaca dengan null dan readability sesuai keadaan.' },
           { role: 'user', content: [{ type: 'text', text: 'Ekstrak rincian transaksi dari satu bukti ini.' }, { type: 'image_url', image_url: { url: `data:${contentType};base64,${base64(bytes)}` } }] }] }),
     })
@@ -65,7 +77,7 @@ Deno.serve(async (request) => {
     completionTokens = Number.isInteger(usage.completion_tokens) ? usage.completion_tokens : null
     const billed = Number(usage.cost_usd ?? response.headers.get('X-MartLLM-Cost-USD') ?? NaN)
     billedUsd = Number.isFinite(billed) ? billed : null
-    if (!response.ok) throw new Error(`martllm_http_${response.status}`)
+    if (!response.ok) throw new Error(typeof result?.error?.code === 'string' ? `martllm_${result.error.code}` : `martllm_http_${response.status}`)
     const content = result?.choices?.[0]?.message?.content
     const extracted = typeof content === 'string' ? JSON.parse(content) : null
     if (!extracted || typeof extracted !== 'object') throw new Error('invalid_model_response')
@@ -80,17 +92,18 @@ Deno.serve(async (request) => {
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'unknown'
     console.error('shop_receipt_analysis_failed', reason)
+    const detail = reason === 'martllm_not_configured' ? 'provider_not_configured'
+      : reason === 'martllm_price_unavailable' ? 'live_price_unavailable'
+        : reason.startsWith('martllm_') ? reason.slice('martllm_'.length)
+          : reason === 'proof_unavailable' ? reason
+            : reason === 'invalid_model_response' ? reason : 'analysis_unavailable'
     if (db && assessmentId && claimed) {
       const { data: current } = await db.from('shop_receipt_assessments').select('state').eq('id', assessmentId).maybeSingle()
       if (current?.state === 'processing') await db.rpc('shop_complete_receipt_assessment', {
         p_assessment_id: assessmentId, p_extraction: null, p_transaction_at: null, p_model_id: model,
-        p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: 'analysis_unavailable',
+        p_request_id: requestId, p_prompt_tokens: promptTokens, p_completion_tokens: completionTokens, p_billed_usd: billedUsd, p_service_error: detail,
       }).catch(() => {})
     }
-    const detail = reason === 'martllm_not_configured' ? 'provider_not_configured'
-      : reason.startsWith('martllm_http_') ? reason
-        : reason === 'proof_unavailable' ? reason
-          : reason === 'invalid_model_response' ? reason : 'analysis_unavailable'
     return json({ error: 'analysis_unavailable', detail_code: detail }, 503, cors)
   }
 })
