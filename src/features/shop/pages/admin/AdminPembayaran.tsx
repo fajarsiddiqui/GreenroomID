@@ -4,17 +4,17 @@ import { supabase } from '../../../../supabase'
 import ShopAdminShell from '../../components/ShopAdminShell'
 
 type Method = { id: string; name: string; kind: 'bank' | 'ewallet' | 'qris'; account_number: string | null;
-  account_name: string; logo_url: string | null; qris_image_path: string | null; sort_order: number; is_active: boolean }
+  account_name: string; logo_url: string | null; qris_image_path: string | null; sort_order: number; is_active: boolean; merchant_name: string; merchant_aliases: string[] }
 type Form = Omit<Method, 'id'>
 const client = new QueryClient()
 const base = 'inline-flex min-h-11 items-center justify-center rounded-greenroom-control border px-4 font-bold disabled:opacity-50'
 const primary = `${base} border-greenroom-primary bg-greenroom-primary text-white hover:bg-greenroom-primary-hover`
 const secondary = `${base} border-greenroom-input-border bg-white text-greenroom-ink hover:bg-greenroom-bg`
 const input = 'min-h-11 w-full rounded-greenroom-control border border-greenroom-input-border bg-white px-3 text-greenroom-ink'
-const blank: Form = { name: 'QRIS', kind: 'qris', account_number: null, account_name: 'QRIS', logo_url: '', qris_image_path: null, sort_order: 0, is_active: true }
+const blank: Form = { name: 'QRIS', kind: 'qris', account_number: null, account_name: 'QRIS', logo_url: '', qris_image_path: null, sort_order: 0, is_active: true, merchant_name: 'GreenroomID', merchant_aliases: [] }
 async function listMethods() {
   const { data, error } = await supabase.from('shop_payment_methods')
-    .select('id,name,kind,account_number,account_name,logo_url,qris_image_path,sort_order,is_active').eq('kind', 'qris').order('sort_order')
+    .select('id,name,kind,account_number,account_name,logo_url,qris_image_path,sort_order,is_active,merchant_name,merchant_aliases').eq('kind', 'qris').order('sort_order')
   if (error) throw error
   return data as Method[]
 }
@@ -37,10 +37,10 @@ function Page() {
     setEditing(method); setError(''); setQrisFile(null)
     setForm(method === 'new' ? { ...blank } : { name: method.name, kind: 'qris', account_number: null,
       account_name: method.account_name, logo_url: method.logo_url, qris_image_path: method.qris_image_path,
-      sort_order: method.sort_order, is_active: method.is_active })
+      sort_order: method.sort_order, is_active: method.is_active, merchant_name: method.merchant_name || 'GreenroomID', merchant_aliases: method.merchant_aliases ?? [] })
   }
   async function save() {
-    if (!form.name.trim() || !qrisFile && !form.qris_image_path
+    if (!form.name.trim() || !form.merchant_name.trim() || !qrisFile && !form.qris_image_path
       || !Number.isInteger(form.sort_order)) { setError('Periksa nama, nomor akun, URL logo, dan urutan.'); return }
     setBusy(true); setError('')
     const id = editing === 'new' ? crypto.randomUUID() : (editing as Method).id
@@ -85,6 +85,8 @@ function Page() {
       <h2 className="text-xl font-bold">{editing === 'new' ? 'Tambah metode' : 'Edit metode'}</h2>
       <label className="block font-bold">Nama<input className={input} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
       <p className="text-sm text-greenroom-muted">Metode pembayaran pelanggan: QRIS statis</p>
+      <label className="block font-bold">Nama merchant pada struk<input className={input} maxLength={120} value={form.merchant_name} onChange={(e) => setForm({ ...form, merchant_name: e.target.value })} /></label>
+      <label className="block font-bold">Alias merchant<input className={input} placeholder="Contoh: Greenroom ID, GreenroomID" value={form.merchant_aliases.join(', ')} onChange={(e) => setForm({ ...form, merchant_aliases: e.target.value.split(',').map((value) => value.trim()).filter(Boolean) })} /><span className="mt-1 block text-xs font-normal text-greenroom-muted">Pisahkan dengan koma. Nama aplikasi pembayaran/pengakuisisi tidak perlu dimasukkan.</span></label>
       <div className="space-y-2"><p className="font-bold">Gambar QRIS</p>
         {(preview || form.qris_image_path) && <img src={preview ?? supabase.storage.from('shop-images').getPublicUrl(form.qris_image_path!).data.publicUrl} alt="Pratinjau QRIS" className="max-h-48 w-full object-contain" />}
         <label className={`${secondary} cursor-pointer`}>{preview || form.qris_image_path ? 'Ganti gambar' : 'Pilih gambar'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => {

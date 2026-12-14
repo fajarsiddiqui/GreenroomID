@@ -9,7 +9,7 @@ import { reportOtpCopy } from '../lib/reportOtpCopy'
 
 type Credentials = { email: string; password: string; has_totp: boolean; product_name: string;
   variant_label_parts: { account_type: string; duration_days: number; option_values: string[] }; terms: string | null }
-type Status = { status: string; variant_id: string; access_expires_at: string | null; account_revoked_at: string | null; price?: number; expires_at?: string; paid_at?: string | null; admin_note?: string | null }
+type Status = { status: string; variant_id: string; access_expires_at: string | null; account_revoked_at: string | null; receipt_status?: string; receipt_reason?: string | null; money_status?: string; access_status?: string; price?: number; expires_at?: string; paid_at?: string | null; admin_note?: string | null }
 type PaymentMethod = { id: string; name: string; qris_image_path: string | null }
 type Variant = { account_type: string; duration_days: number; option_values: string[]; product: { name: string; terms: string | null } | null }
 type WindowInfo = { server_now_ms: number; window_start_ms: number; window_end_ms: number; access_expires_at: string }
@@ -105,6 +105,14 @@ function ResultPage({ code }: { code: string }) {
     const timer = window.setInterval(() => void poll(), 3000)
     return () => { active = false; window.clearInterval(timer) }
   }, [order, code, navigate])
+  useEffect(() => {
+    if (!status || !order) return
+    if (status.receipt_status === 'needs_reupload') { navigate(`/shop/order/${code}/bukti`, { replace: true }); return }
+    const buyerSession = sessionStorage.getItem('gr_buyer_session')
+    if (buyerSession && (status.receipt_status === 'matched' || (status.status === 'verified' && status.access_status === 'active'))) {
+      navigate(`/shop/akun/${order.order_id}`, { replace: true })
+    }
+  }, [status, order, code, navigate])
   useEffect(() => {
     let active = true
     void getShopSupabase().from('shop_payment_methods').select('id,name,qris_image_path').eq('kind', 'qris').eq('is_active', true).order('sort_order').limit(1).maybeSingle()
@@ -226,7 +234,7 @@ function ResultPage({ code }: { code: string }) {
           onClick={(event) => { if (!paymentMethod || !paymentConfirmed) event.preventDefault() }}
           className={`${primary} ${!paymentMethod || !paymentConfirmed ? 'pointer-events-none opacity-50' : ''}`}>Lanjut unggah bukti bayar</Link>
       </>}
-      {status.status === 'waiting_verification' && <><h2 className="text-xl font-bold">Menunggu verifikasi pembayaran</h2><p>Admin akan memeriksa pembayaran QRIS. Setelah terverifikasi, tautan untuk mengambil akun otomatis akan muncul di halaman ini.</p></>}
+      {status.status === 'waiting_verification' && <><h2 className="text-xl font-bold">{status.receipt_status === 'processing' ? 'Membaca bukti pembayaran' : 'Bukti perlu ditinjau admin'}</h2><p>{status.receipt_status === 'processing' ? 'Bukti sedang diperiksa. Halaman ini akan diperbarui otomatis.' : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status transaksi pada bukti belum berhasil.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'} Anda tidak perlu membayar ulang.</p>{support}</>}
       {status.status === 'rejected' && <><h2 className="text-xl font-bold">Pembayaran belum disetujui</h2><p>{status.admin_note ?? 'Hubungi admin untuk bantuan.'}</p>{support}</>}
       {status.status === 'expired' && <><h2 className="text-xl font-bold">Pesanan kedaluwarsa</h2><p>Buat pesanan baru dari halaman katalog.</p><Link className={secondary} to="/shop">Kembali ke katalog</Link></>}
       {status.status === 'draft' && status.expires_at && <p className="text-sm text-greenroom-muted">Batas pembayaran: {new Date(status.expires_at).toLocaleString('id-ID')}</p>}

@@ -3,6 +3,7 @@ import { supabase } from '../../../../supabase'
 import ShopAdminShell from '../../components/ShopAdminShell'
 
 type Order = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; created_at: string; paid_at: string; status: string; proof_path: string | null; product_name: string; option_values: string[] | null; price: number; buyer_city: string; method_name: string | null }
+type ReceiptOrder = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; buyer_id: string | null; buyer_city: string; buyer_device: string; paid_at: string | null; method_name: string | null; created_at: string; status: string; receipt_status: string; money_status: string; access_status: string; access_expires_at: string | null; proof_path: string | null; extraction: Record<string, unknown> | null; receipt_reason: string | null; product_name: string | null; option_values: string[] | null; price: number; model_id: string | null; prompt_tokens: number | null; completion_tokens: number | null; billed_usd: number | null }
 const button = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-3 font-bold disabled:opacity-50'
 const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
@@ -15,14 +16,27 @@ export default function AdminPesanan() {
   const [reasonById, setReasonById] = useState<Record<string, string>>({})
   const [proofUrlById, setProofUrlById] = useState<Record<string, string>>({})
   const [proofBusyId, setProofBusyId] = useState('')
+  const [receiptOrders, setReceiptOrders] = useState<ReceiptOrder[]>([])
+  const [receiptFilter, setReceiptFilter] = useState('all')
+  const [revealedBuyerPassword, setRevealedBuyerPassword] = useState<Record<string, string>>({})
+  const [accessLinks, setAccessLinks] = useState<Record<string, string>>({})
+  const [receiptActionId, setReceiptActionId] = useState('')
   const load = useCallback(async () => {
     setLoading(true); setError('')
     const { data, error: rpcError } = await supabase.rpc('shop_admin_list_orders', { p_status: 'waiting_verification' })
     setLoading(false)
     if (rpcError) { setError('Gagal memuat pesanan untuk diverifikasi.'); return }
-    setOrders((data ?? []) as Order[])
+    const { data: buyerOrders } = await supabase.rpc('shop_admin_list_receipt_orders')
+    const buyerIds = new Set((buyerOrders ?? []).map((row: { order_id: string }) => row.order_id))
+    setOrders(((data ?? []) as Order[]).filter((row) => !buyerIds.has(row.order_id)))
   }, [])
   useEffect(() => { void load() }, [load])
+  const loadReceipts = useCallback(async () => {
+    const { data, error: rpcError } = await supabase.rpc('shop_admin_list_receipt_orders')
+    if (rpcError) { setError('Gagal memuat daftar order buyer Shop.'); return }
+    setReceiptOrders((data ?? []) as ReceiptOrder[])
+  }, [])
+  useEffect(() => { void loadReceipts() }, [loadReceipts])
 
   async function review(order: Order, action: 'verify' | 'reject') {
     if (action === 'reject' && !reasonById[order.order_id]?.trim()) { setError('Isi alasan penolakan terlebih dahulu.'); return }
@@ -44,7 +58,79 @@ export default function AdminPesanan() {
     setProofUrlById((current) => ({ ...current, [order.order_id]: data.signed_url as string }))
   }
 
+  async function loadReceiptProof(order: ReceiptOrder) {
+    if (!order.proof_path || proofBusyId) return
+    setProofBusyId(order.order_id); setError('')
+    const { data, error: invokeError } = await supabase.functions.invoke('shop-admin-proof-url', { body: { order_id: order.order_id } })
+    setProofBusyId('')
+    if (invokeError || typeof data?.signed_url !== 'string') { setError('Gagal membuka bukti pembayaran.'); return }
+    window.open(data.signed_url, '_blank', 'noopener,noreferrer')
+  }
+
+  async function revealBuyerPassword(order: ReceiptOrder) {
+    if (!order.buyer_id) return
+    setReceiptActionId(order.order_id); setError('')
+    const { data, error: invokeError } = await supabase.functions.invoke('shop-admin-buyer-password', { body: { buyer_id: order.buyer_id } })
+    setReceiptActionId('')
+    if (invokeError || typeof data?.password !== 'string') { setError('Password buyer tidak dapat dibuka.'); return }
+    setRevealedBuyerPassword((current) => ({ ...current, [order.buyer_id!]: data.password }))
+  }
+
+  async function activateBuyerAccess(order: ReceiptOrder) {
+    const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const bytes = Uint8Array.from(raw.match(/../g)!, (part) => parseInt(part, 16))
+    const tokenHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    const note = window.prompt('Catatan persetujuan manual:')
+    if (!note?.trim()) return
+    setReceiptActionId(order.order_id); setError('')
+    const { error: actionError } = await supabase.rpc('shop_admin_activate_order_access', { p_order_id: order.order_id, p_token_hash: tokenHash, p_note: note.trim() })
+    setReceiptActionId('')
+    if (actionError) { setError('Gagal mengaktifkan akses.'); return }
+    const link = `${window.location.origin}/shop/akses/${order.order_id}#${raw}`
+    setAccessLinks((current) => ({ ...current, [order.order_id]: link })); await loadReceipts()
+  }
+
+  async function setMoney(order: ReceiptOrder, status: 'confirmed' | 'not_found') {
+    const note = window.prompt(status === 'confirmed' ? 'Catatan pencocokan transaksi:' : 'Catatan transaksi tidak ditemukan:')
+    if (!note?.trim()) return
+    setReceiptActionId(order.order_id); setError('')
+    const { error: actionError } = await supabase.rpc('shop_admin_set_money_status', { p_order_id: order.order_id, p_status: status, p_note: note.trim(), p_reference: null })
+    setReceiptActionId('')
+    if (actionError) { setError('Gagal menyimpan rekonsiliasi.'); return }
+    await loadReceipts()
+  }
+
+  async function revokeBuyerAccess(order: ReceiptOrder) {
+    const note = window.prompt('Alasan pencabutan akses:')
+    if (!note?.trim()) return
+    setReceiptActionId(order.order_id); setError('')
+    const { error: actionError } = await supabase.rpc('shop_admin_revoke_order_access', { p_order_id: order.order_id, p_note: note.trim() })
+    setReceiptActionId('')
+    if (actionError) { setError('Gagal mencabut akses.'); return }
+    await loadReceipts()
+  }
+
   return <ShopAdminShell>
+    <section className="mb-8 space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-2xl font-extrabold">Buyer Shop · bukti QRIS</h2><p className="mt-1 text-sm text-greenroom-muted">Akses bukti cocok diberikan otomatis. Rekonsiliasi uang tetap dicatat terpisah.</p></div>
+        <div className="flex gap-2"><select aria-label="Filter bukti" className={button} value={receiptFilter} onChange={(event) => setReceiptFilter(event.target.value)}><option value="all">Semua status</option><option value="needs_review">Perlu ditinjau</option><option value="unreconciled">Belum direkonsiliasi</option><option value="active">Akses aktif</option></select><button className={button} onClick={() => void loadReceipts()}>Muat ulang</button></div></div>
+      <div className="overflow-x-auto rounded-xl border border-greenroom-border bg-white"><table className="min-w-[1300px] w-full text-left text-sm"><thead className="bg-greenroom-bg"><tr>{['Order / tanggal','Buyer','Produk / variasi','Harga','Baca struk','Status bukti','Status uang','Akses','Aksi'].map((name) => <th key={name} className="p-3 font-bold">{name}</th>)}</tr></thead><tbody>
+        {receiptOrders.filter((row) => receiptFilter === 'all' || (receiptFilter === 'needs_review' ? ['needs_review','mismatch'].includes(row.receipt_status) : receiptFilter === 'unreconciled' ? row.money_status === 'unreconciled' : row.access_status === 'active')).map((row) => {
+          const extracted = row.extraction ?? {}; const processing = receiptActionId === row.order_id
+          return <tr key={row.order_id} className="border-t border-greenroom-border align-top"><td className="p-3"><strong>{row.order_code}</strong><p className="text-xs text-greenroom-muted">{new Date(row.created_at).toLocaleString('id-ID')}</p></td>
+            <td className="p-3">{row.buyer_name}<p>{row.buyer_phone || 'tidak tersedia'}</p><p className="text-xs text-greenroom-muted">{row.buyer_city} · {row.buyer_device}</p>{row.buyer_id && <div className="mt-1">{revealedBuyerPassword[row.buyer_id] ? <span>Password: {revealedBuyerPassword[row.buyer_id]}</span> : <button className="underline" disabled={processing} onClick={() => void revealBuyerPassword(row)}>Lihat password</button>}</div>}</td>
+            <td className="p-3">{row.product_name ?? 'Produk'}<p>{row.option_values?.join(' / ') || 'Utama'}</p></td><td className="p-3">{money(row.price)}</td>
+            <td className="max-w-64 p-3">Merchant: {String(extracted.merchant_name ?? '—')}<p>Nominal: {extracted.payment_amount_idr == null ? '—' : money(Number(extracted.payment_amount_idr))}</p><p>Waktu: {String(extracted.transaction_date ?? '—')} {String(extracted.transaction_time ?? '')}</p><p>Ref: {String(extracted.reference_number ?? '—')}</p><p>AI: {row.model_id ?? '—'} · {row.prompt_tokens ?? 0}/{row.completion_tokens ?? 0} token · ${row.billed_usd ?? '—'}</p></td>
+            <td className="p-3">{row.receipt_status}{row.receipt_reason && <p className="text-xs text-greenroom-danger">{row.receipt_reason}</p>}</td><td className="p-3">{row.money_status}</td><td className="p-3">{row.access_status}{row.access_expires_at && <p className="text-xs">s.d. {new Date(row.access_expires_at).toLocaleString('id-ID')}</p>}</td>
+            <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && <button className={button} disabled={!!proofBusyId} onClick={() => void loadReceiptProof(row)}>Bukti</button>}
+              {row.status === 'waiting_verification' && row.access_status !== 'active' && row.access_status !== 'revoked' && <button className={button} disabled={processing} onClick={() => void activateBuyerAccess(row)}>Aktifkan + link</button>}
+              {row.access_status === 'active' && <button className={button} disabled={processing} onClick={() => void revokeBuyerAccess(row)}>Cabut</button>}
+              {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'confirmed' && <button className={button} disabled={processing} onClick={() => void setMoney(row, 'confirmed')}>Uang masuk</button>}
+              {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'not_found' && <button className={button} disabled={processing} onClick={() => void setMoney(row, 'not_found')}>Tidak ditemukan</button>}
+              {accessLinks[row.order_id] && <button className={button} onClick={() => void navigator.clipboard.writeText(accessLinks[row.order_id])}>Salin link</button>}</div></td></tr>
+        })}
+      </tbody></table></div>
+    </section>
     <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-3xl font-extrabold">Pesanan</h1><p className="mt-2 text-greenroom-muted">Verifikasi pembayaran QRIS untuk mengirim akun otomatis.</p></div><button className={button} type="button" onClick={() => void load()}>Muat ulang</button></div>
     {error && <p role="alert" className="mb-4 text-greenroom-danger">{error}</p>}{loading && <p role="status">Memuat pesanan…</p>}
     {!loading && !orders.length && <p className="rounded-xl border border-greenroom-border bg-white p-5">Tidak ada pembayaran yang menunggu verifikasi.</p>}

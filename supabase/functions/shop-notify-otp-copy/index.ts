@@ -55,7 +55,7 @@ Deno.serve(async (request) => {
   } catch { return reply(400) }
 
   const { source, id, token, access, window_start_ms: windowStartMs, event_id: eventId } = body
-  if ((source !== 'order' && source !== 'reissue') || typeof id !== 'string' || !uuid.test(id)
+  if ((source !== 'order' && source !== 'reissue' && source !== 'buyer') || typeof id !== 'string' || !uuid.test(id)
     || typeof token !== 'string' || !tokenPattern.test(token)
     || (access === undefined ? source === 'reissue' : typeof access !== 'string' || !tokenPattern.test(access))
     || typeof eventId !== 'string' || !uuid.test(eventId) || typeof windowStartMs !== 'number'
@@ -67,11 +67,10 @@ Deno.serve(async (request) => {
 
   try {
     const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
-    const { data, error } = await db.rpc('shop_record_otp_copy', {
-      p_source: source, p_id: id, p_token_hash: await hashToken(token),
-      p_access_hash: typeof access === 'string' ? await hashToken(access) : null,
-      p_window_start_ms: windowStartMs, p_copy_event_id: eventId,
-    })
+    const { data, error } = source === 'buyer'
+      ? await db.rpc('shop_record_buyer_otp_copy', { p_order_id: id, p_session_hash: await hashToken(token), p_window_start_ms: windowStartMs, p_copy_event_id: eventId })
+      : await db.rpc('shop_record_otp_copy', { p_source: source, p_id: id, p_token_hash: await hashToken(token),
+        p_access_hash: typeof access === 'string' ? await hashToken(access) : null, p_window_start_ms: windowStartMs, p_copy_event_id: eventId })
     if (error) throw error
     if (data?.state === 'duplicate') return reply(204)
     if (data?.state === 'rate_limited') return reply(429)
@@ -85,7 +84,16 @@ Deno.serve(async (request) => {
     }
     const time = wibTime.format(new Date(data.received_at))
     const buyerName = String(data.buyer_name).replace(/\s+/g, ' ').trim()
-    const text = `${buyerName} telah mengambil OTP di akun ${data.account_email} pada ${time} WIB.`
+    let phoneValue = data.buyer_phone
+    if (!phoneValue && source === 'order') {
+      const { data: orderBuyer } = await db.from('shop_orders').select('buyer_phone').eq('id', id).maybeSingle()
+      phoneValue = orderBuyer?.buyer_phone
+    } else if (!phoneValue && source === 'reissue') {
+      const { data: reissueBuyer } = await db.from('shop_otp_reissues').select('buyer_phone').eq('id', id).maybeSingle()
+      phoneValue = reissueBuyer?.buyer_phone
+    }
+    const buyerPhone = String(phoneValue ?? 'tidak tersedia').replace(/[\r\n]+/g, ' ').trim()
+    const text = `${buyerName} (${buyerPhone}) telah mengambil OTP di akun ${data.account_email} pada ${time} WIB.`
     try { await sendTelegram(botToken, chatId, text, eventId) }
     catch { console.error('otp_copy_telegram_delivery_unknown', { event_id: eventId }) }
     return reply(204)

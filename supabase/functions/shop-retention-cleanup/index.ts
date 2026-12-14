@@ -81,6 +81,27 @@ Deno.serve(async (request) => {
       }
       if (orders.length < batchSize) break
     }
+    const { data: assessments, error: assessmentError } = await db.from('shop_receipt_assessments')
+      .select('id,order_id,proof_path,submitted_at,order:shop_orders!inner(status,verified_at,updated_at,created_at)')
+      .not('proof_path', 'is', null).is('proof_deleted_at', null).lt('submitted_at', cutoff).limit(maxBatches * batchSize)
+    if (assessmentError || !assessments) return counts(deleted, failed, 500)
+    for (const assessment of assessments as any[]) {
+      const order = assessment.order
+      if (!['verified', 'rejected', 'expired'].includes(order.status)) continue
+      const terminalAt = order.verified_at ?? order.updated_at ?? order.created_at
+      if (!terminalAt || Date.parse(terminalAt) >= Date.parse(cutoff)) continue
+      try {
+        if (assessment.proof_path) {
+          const { error: storageError } = await db.storage.from('proofs').remove([assessment.proof_path])
+          if (storageError) { failed += 1; continue }
+        }
+        const { error: updateError } = await db.from('shop_receipt_assessments')
+          .update({ proof_path: null, proof_deleted_at: new Date().toISOString() })
+          .eq('id', assessment.id).is('proof_deleted_at', null)
+        if (updateError) failed += 1
+        else deleted += 1
+      } catch { failed += 1 }
+    }
   } catch { return counts(deleted, failed, 500) }
 
   return counts(deleted, failed)

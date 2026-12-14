@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { getShopSupabase } from '../lib/supabase'
 import type { VariationAxis } from '../lib/variations'
@@ -144,7 +144,10 @@ function Catalog() {
   return (
     <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink">
       <div className="mx-auto max-w-6xl">
-        <h1 className="text-3xl font-extrabold">Pilih produk</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-extrabold">Pilih produk</h1>
+          <Link to="/shop/akun" className="inline-flex min-h-11 items-center justify-center rounded-greenroom-control border border-greenroom-input-border bg-white px-4 font-bold text-greenroom-ink">Akun Anda</Link>
+        </div>
         <p className="mt-2 mb-8 max-w-2xl text-greenroom-muted">Pilih variasi produk yang ingin dibeli.</p>
         {(isError || images.isError) && <p role="alert" className="text-greenroom-danger">Gagal memuat produk</p>}
         {isPending && (

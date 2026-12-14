@@ -22,7 +22,7 @@ type CreatedOrder = {
   expires_at: string
 }
 
-type FieldErrors = Partial<Record<'name' | 'phone' | 'device' | 'city', string>>
+type FieldErrors = Partial<Record<'name' | 'phone' | 'password' | 'device' | 'city', string>>
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const inputClass = 'mt-2 min-h-11 w-full rounded-greenroom-control border border-greenroom-input-border bg-greenroom-bg px-3 py-3 text-greenroom-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary disabled:opacity-50'
@@ -52,6 +52,7 @@ function BuyerForm() {
   })
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
+  const [password, setPassword] = useState('')
   const [deviceType, setDeviceType] = useState<'' | 'Komputer/Desktop' | 'HP'>('')
   const [deviceOs, setDeviceOs] = useState('')
   const [city, setCity] = useState('')
@@ -76,6 +77,8 @@ function BuyerForm() {
     const buyerCity = city.trim()
     if (!buyerCity || buyerCity.length > 100) nextErrors.city = 'Isi kota/kabupaten, maksimal 100 karakter.'
     if (!buyerName || buyerName.length > 100) nextErrors.name = 'Isi nama panggilan, maksimal 100 karakter.'
+    if (!buyerPhone || buyerPhone.length > 100) nextErrors.phone = 'Nomor WhatsApp wajib diisi, maksimal 100 karakter.'
+    if (password.length < 8 || password.length > 200) nextErrors.password = 'Buat password minimal 8 karakter.'
     if (!deviceType || !deviceOs) nextErrors.device = 'Pilih jenis dan sistem perangkat.'
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0 || !variantQuery.data) return
@@ -87,17 +90,17 @@ function BuyerForm() {
     try {
       let order = createdOrder
       if (!order) {
-        const { data, error } = await getShopSupabase().rpc('create_order', {
-          p_variant_id: variantQuery.data.id,
-          p_buyer_name: buyerName,
-          p_buyer_phone: buyerPhone,
-          p_buyer_device: buyerDevice,
-          p_buyer_city: buyerCity
+        const anon = import.meta.env.VITE_SUPABASE_ANON_KEY
+        const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/shop-buyer-order`, {
+          method: 'POST', cache: 'no-store', headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ variant_id: variantQuery.data.id, name: buyerName, phone: buyerPhone, password, device: buyerDevice, city: buyerCity })
         })
-        if (error) {
-          if (error.message === 'no_stock') {
+        const result = await response.json()
+        if (!response.ok) {
+          const message = typeof result.error === 'string' ? result.error : 'order_failed'
+          if (message === 'no_stock') {
             setNoStock(true)
-          } else if (['rate_limited_phone_daily', 'rate_limited_ip', 'rate_limited_drafts', 'rate_limited'].includes(error.message)) {
+          } else if (['rate_limited_phone_daily', 'rate_limited_ip', 'rate_limited_drafts', 'rate_limited'].includes(message)) {
             setRateLimited(true)
             const rateMessages: Record<string, string> = {
               rate_limited_phone_daily: 'Nomor ini sudah mencapai batas pesanan hari ini. Hubungi admin.',
@@ -105,22 +108,25 @@ function BuyerForm() {
               rate_limited_drafts: 'Masih ada pesanan yang belum dibayar. Selesaikan atau tunggu sampai kedaluwarsa (maks. 30 menit).',
               rate_limited: 'Terlalu banyak percobaan. Coba lagi sekitar 10 menit.'
             }
-            setSubmitError(rateMessages[error.message])
-          } else if (error.message === 'invalid_phone') {
-            setErrors({ phone: 'Nomor WhatsApp maksimal 100 karakter.' })
+            setSubmitError(rateMessages[message])
+          } else if (message === 'password_mismatch') {
+            setErrors({ password: 'WhatsApp ini sudah terdaftar. Masukkan password Akun Anda yang sama.' })
+          } else if (message === 'invalid_input') {
+            setSubmitError('Periksa kembali semua data pembelian.')
           } else {
             setSubmitError('Terjadi kesalahan. Coba lagi.')
           }
           return
         }
-        if (!data || typeof data.order_id !== 'string' || typeof data.order_code !== 'string'
-          || typeof data.token !== 'string' || typeof data.expires_at !== 'string') {
+        if (!result || typeof result.order_id !== 'string' || typeof result.order_code !== 'string'
+          || typeof result.token !== 'string' || typeof result.expires_at !== 'string' || typeof result.buyer_session !== 'string') {
           throw new Error('invalid_order_response')
         }
         order = {
-          order_id: data.order_id, order_code: data.order_code,
-          token: data.token, expires_at: data.expires_at
+          order_id: result.order_id, order_code: result.order_code,
+          token: result.token, expires_at: result.expires_at
         }
+        sessionStorage.setItem('gr_buyer_session', result.buyer_session)
         // Keep the same result for retry if sessionStorage is temporarily unavailable.
         setCreatedOrder(order)
       }
@@ -173,13 +179,21 @@ function BuyerForm() {
                   {errors.name && <p id="shop-name-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.name}</p>}
                 </div>
                 <div>
-                  <label htmlFor="shop-buyer-phone" className="text-sm font-bold">Nomor HP / WhatsApp (opsional)</label>
-                  <input id="shop-buyer-phone" type="text" inputMode="tel" autoComplete="tel" maxLength={100}
+                  <label htmlFor="shop-buyer-phone" className="text-sm font-bold">Nomor HP / WhatsApp</label>
+                  <input id="shop-buyer-phone" type="text" inputMode="tel" autoComplete="tel" required maxLength={100}
                     className={inputClass} value={phone} disabled={fieldsDisabled}
                     aria-invalid={!!errors.phone} aria-describedby={`shop-phone-hint${errors.phone ? ' shop-phone-error' : ''}`}
                     onChange={(event) => setPhone(event.target.value)} />
-                  <p id="shop-phone-hint" className="mt-2 text-sm text-greenroom-muted">Boleh dikosongkan. Jika diisi, format nomor tidak dibatasi.</p>
+                  <p id="shop-phone-hint" className="mt-2 text-sm text-greenroom-muted">Wajib diisi untuk membuka kembali pembelian Anda. Format nomor tidak dibatasi.</p>
                   {errors.phone && <p id="shop-phone-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.phone}</p>}
+                </div>
+                <div>
+                  <label htmlFor="shop-buyer-password" className="text-sm font-bold">Password Akun Anda</label>
+                  <input id="shop-buyer-password" type="password" autoComplete="new-password" required minLength={8} maxLength={200}
+                    className={inputClass} value={password} disabled={fieldsDisabled} aria-invalid={!!errors.password}
+                    onChange={(event) => setPassword(event.target.value)} />
+                  <p className="mt-2 text-sm text-greenroom-muted">Buat password untuk melihat akun Anda kembali ketika terlogout.</p>
+                  {errors.password && <p role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.password}</p>}
                 </div>
                 <div>
                   <label htmlFor="shop-buyer-city" className="text-sm font-bold">Kota / Kabupaten</label>
