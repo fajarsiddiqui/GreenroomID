@@ -351,13 +351,20 @@ $$;
 revoke all on function public.shop_buyer_open_order(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.shop_buyer_open_order(uuid,uuid,text) to service_role;
 
-create or replace function public.shop_buyer_totp_context(p_order_id uuid,p_session_hash text,p_window_start_ms bigint)
+create or replace function public.shop_buyer_totp_context(p_order_id uuid,p_session_hash text,p_window_start_ms bigint,p_link_hash text default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_order public.shop_orders%rowtype; v_buyer uuid; v_received timestamptz:=clock_timestamp(); v_window timestamptz;
 begin
-  select s.buyer_id into v_buyer from public.shop_buyer_sessions s where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
-  if v_buyer is null then raise exception 'unauthorized'; end if;
-  select * into v_order from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer for update;
+  if p_session_hash is not null then
+    select s.buyer_id into v_buyer from public.shop_buyer_sessions s where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
+  end if;
+  if v_buyer is not null then
+    select * into v_order from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer for update;
+  else
+    select * into v_order from public.shop_orders o where o.id=p_order_id and exists(select 1 from public.shop_order_access_links l
+      where l.order_id=o.id and l.token_hash=p_link_hash and l.revoked_at is null) for update;
+    v_buyer:=v_order.buyer_id;
+  end if;
   if not found or v_order.status<>'verified' or v_order.access_status<>'active' or v_order.account_revoked_at is not null
     or v_order.access_expires_at is null or v_order.access_expires_at<=now() then raise exception 'access_unavailable'; end if;
   if p_window_start_ms is null or p_window_start_ms>floor(extract(epoch from v_received)*1000)::bigint+30000
@@ -368,16 +375,24 @@ begin
     'access_expires_at',v_order.access_expires_at,'server_now_ms',floor(extract(epoch from clock_timestamp())*1000)::bigint);
 end;
 $$;
-revoke all on function public.shop_buyer_totp_context(uuid,text,bigint) from public,anon,authenticated;
-grant execute on function public.shop_buyer_totp_context(uuid,text,bigint) to service_role;
+revoke all on function public.shop_buyer_totp_context(uuid,text,bigint,text) from public,anon,authenticated;
+grant execute on function public.shop_buyer_totp_context(uuid,text,bigint,text) to service_role;
 
-create or replace function public.shop_record_buyer_totp_delivery(p_order_id uuid,p_session_hash text,p_window_start_ms bigint)
+create or replace function public.shop_record_buyer_totp_delivery(p_order_id uuid,p_session_hash text,p_window_start_ms bigint,p_link_hash text default null)
 returns void language plpgsql security definer set search_path = '' as $$
-declare v_buyer uuid;
+declare v_buyer uuid; v_order public.shop_orders%rowtype;
 begin
-  select s.buyer_id into v_buyer from public.shop_buyer_sessions s where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
-  if v_buyer is null or not exists(select 1 from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer
-    and o.access_status='active' and o.access_expires_at>now() and o.account_revoked_at is null) then raise exception 'access_unavailable'; end if;
+  if p_session_hash is not null then
+    select s.buyer_id into v_buyer from public.shop_buyer_sessions s where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
+  end if;
+  if v_buyer is not null then
+    select * into v_order from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer for update;
+  else
+    select * into v_order from public.shop_orders o where o.id=p_order_id and exists(select 1 from public.shop_order_access_links l
+      where l.order_id=o.id and l.token_hash=p_link_hash and l.revoked_at is null) for update;
+    v_buyer:=v_order.buyer_id;
+  end if;
+  if not found or v_order.access_status<>'active' or v_order.access_expires_at<=now() or v_order.account_revoked_at is not null then raise exception 'access_unavailable'; end if;
   if p_window_start_ms>floor(extract(epoch from clock_timestamp())*1000)::bigint or p_window_start_ms<floor(extract(epoch from clock_timestamp())*1000)::bigint-30000 then raise exception 'invalid_window'; end if;
   if not exists(select 1 from public.shop_audit_logs l where l.order_id=p_order_id and l.action='totp_code_delivered'
     and l.detail->>'window_start_ms'=p_window_start_ms::text) then
@@ -386,8 +401,8 @@ begin
   end if;
 end;
 $$;
-revoke all on function public.shop_record_buyer_totp_delivery(uuid,text,bigint) from public,anon,authenticated;
-grant execute on function public.shop_record_buyer_totp_delivery(uuid,text,bigint) to service_role;
+revoke all on function public.shop_record_buyer_totp_delivery(uuid,text,bigint,text) from public,anon,authenticated;
+grant execute on function public.shop_record_buyer_totp_delivery(uuid,text,bigint,text) to service_role;
 
 create or replace function public.shop_audit_buyer_password_view(p_buyer_id uuid)
 returns void language plpgsql security definer set search_path = '' as $$
@@ -402,14 +417,21 @@ revoke all on function public.shop_audit_buyer_password_view(uuid) from public,a
 grant execute on function public.shop_audit_buyer_password_view(uuid) to authenticated;
 
 create or replace function public.shop_record_buyer_otp_copy(
-  p_order_id uuid,p_session_hash text,p_window_start_ms bigint,p_copy_event_id uuid
+  p_order_id uuid,p_session_hash text,p_window_start_ms bigint,p_copy_event_id uuid,p_link_hash text default null
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
 declare v_buyer uuid; v_order public.shop_orders%rowtype; v_name text; v_phone text; v_email text; v_inserted uuid;
 begin
-  select s.buyer_id into v_buyer from public.shop_buyer_sessions s
-    where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
-  if v_buyer is null then return jsonb_build_object('state','unavailable'); end if;
-  select * into v_order from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer for update;
+  if p_session_hash is not null then
+    select s.buyer_id into v_buyer from public.shop_buyer_sessions s
+      where s.token_hash=p_session_hash and s.revoked_at is null and s.expires_at>now();
+  end if;
+  if v_buyer is not null then
+    select * into v_order from public.shop_orders o where o.id=p_order_id and o.buyer_id=v_buyer for update;
+  else
+    select * into v_order from public.shop_orders o where o.id=p_order_id and exists(select 1 from public.shop_order_access_links l
+      where l.order_id=o.id and l.token_hash=p_link_hash and l.revoked_at is null) for update;
+    v_buyer:=v_order.buyer_id;
+  end if;
   if not found or v_order.access_status<>'active' or v_order.access_expires_at<=now()
     or v_order.account_revoked_at is not null then return jsonb_build_object('state','unavailable'); end if;
   if not exists(select 1 from public.shop_audit_logs l where l.order_id=p_order_id and l.action='totp_code_delivered'
@@ -419,6 +441,7 @@ begin
   end if;
   if not public.shop_rate_check('otp-copy:buyer:'||p_order_id::text,60,60) then return jsonb_build_object('state','rate_limited'); end if;
   select b.whatsapp into v_phone from public.shop_buyers b where b.id=v_buyer;
+  v_phone:=coalesce(v_phone,v_order.buyer_phone);
   select a.email into v_email from public.shop_accounts a where a.id=v_order.account_id;
   v_name:=v_order.buyer_name;
   insert into public.shop_audit_logs(order_id,actor,action,detail) values(p_order_id,'system','otp_copy_reported',
@@ -429,7 +452,7 @@ begin
     'buyer_phone',coalesce(nullif(btrim(v_phone),''),'tidak tersedia'),'account_email',v_email,'received_at',clock_timestamp());
 end;
 $$;
-revoke all on function public.shop_record_buyer_otp_copy(uuid,text,bigint,uuid) from public,anon,authenticated;
-grant execute on function public.shop_record_buyer_otp_copy(uuid,text,bigint,uuid) to service_role;
+revoke all on function public.shop_record_buyer_otp_copy(uuid,text,bigint,uuid,text) from public,anon,authenticated;
+grant execute on function public.shop_record_buyer_otp_copy(uuid,text,bigint,uuid,text) to service_role;
 
 commit;

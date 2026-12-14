@@ -1,14 +1,15 @@
-const keyFromEnv = (name: string) => {
-  const hex = Deno.env.get(name) ?? ''
+async function buyerPasswordKey() {
+  const hex = Deno.env.get('BUYER_PASSWORD_ENC_KEY') || Deno.env.get('ACCOUNT_ENC_KEY') || ''
   if (!/^[0-9a-f]{64}$/i.test(hex)) throw new Error('server_configuration_error')
-  return Uint8Array.from(hex.match(/../g)!, (part) => Number.parseInt(part, 16))
+  const master = await crypto.subtle.importKey('raw', Uint8Array.from(hex.match(/../g)!, (part) => Number.parseInt(part, 16)), 'HKDF', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('GreenroomID Shop buyer password v1'), info: new TextEncoder().encode('AES-256-GCM') }, master, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
 }
 const toBase64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
 const fromBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0))
 
 export async function encryptBuyerPassword(password: string) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const key = await crypto.subtle.importKey('raw', keyFromEnv('BUYER_PASSWORD_ENC_KEY'), 'AES-GCM', false, ['encrypt'])
+  const key = await buyerPasswordKey()
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(password)))
   return toBase64(new Uint8Array([...iv, ...ciphertext]))
 }
@@ -16,7 +17,7 @@ export async function encryptBuyerPassword(password: string) {
 export async function decryptBuyerPassword(value: string) {
   const bytes = fromBase64(value)
   if (bytes.length < 29) throw new Error('invalid_ciphertext')
-  const key = await crypto.subtle.importKey('raw', keyFromEnv('BUYER_PASSWORD_ENC_KEY'), 'AES-GCM', false, ['decrypt'])
+  const key = await buyerPasswordKey()
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, key, bytes.slice(12))
   return new TextDecoder().decode(plain)
 }

@@ -25,7 +25,7 @@ Deno.serve(async (request) => {
   if (!cors) return json({ error: 'origin_not_allowed' }, 403, {})
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, cors)
-  const apiKey = Deno.env.get('MARTLLM_API_KEY') ?? ''
+  const apiKey = Deno.env.get('MARTLLM_GREENROOMID_SHOP') ?? Deno.env.get('MARTLLM_API_KEY') ?? ''
   let db: any; let assessmentId: string | undefined; let claimed = false
   let requestId: string | null = null; let promptTokens: number | null = null; let completionTokens: number | null = null; let billedUsd: number | null = null
   try {

@@ -4,8 +4,9 @@ import ShopAdminShell from '../../components/ShopAdminShell'
 
 type Order = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; created_at: string; paid_at: string; status: string; proof_path: string | null; product_name: string; option_values: string[] | null; price: number; buyer_city: string; method_name: string | null }
 type ReceiptOrder = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; buyer_id: string | null; buyer_city: string; buyer_device: string; paid_at: string | null; method_name: string | null; created_at: string; status: string; receipt_status: string; money_status: string; access_status: string; access_expires_at: string | null; proof_path: string | null; extraction: Record<string, unknown> | null; receipt_reason: string | null; product_name: string | null; option_values: string[] | null; price: number; model_id: string | null; prompt_tokens: number | null; completion_tokens: number | null; billed_usd: number | null }
-const button = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-3 font-bold disabled:opacity-50'
-const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
+const button = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-3 font-bold text-greenroom-ink disabled:opacity-50'
+const primary = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-primary bg-greenroom-primary px-3 font-bold text-white hover:bg-greenroom-primary-hover disabled:opacity-50'
+const confirmButton = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50'
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
 
 export default function AdminPesanan() {
@@ -125,7 +126,7 @@ export default function AdminPesanan() {
             <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && <button className={button} disabled={!!proofBusyId} onClick={() => void loadReceiptProof(row)}>Bukti</button>}
               {row.status === 'waiting_verification' && row.access_status !== 'active' && row.access_status !== 'revoked' && <button className={button} disabled={processing} onClick={() => void activateBuyerAccess(row)}>Aktifkan + link</button>}
               {row.access_status === 'active' && <button className={button} disabled={processing} onClick={() => void revokeBuyerAccess(row)}>Cabut</button>}
-              {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'confirmed' && <button className={button} disabled={processing} onClick={() => void setMoney(row, 'confirmed')}>Uang masuk</button>}
+              {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'confirmed' && <button className={confirmButton} disabled={processing} onClick={() => void setMoney(row, 'confirmed')}>Konfirmasi uang masuk</button>}
               {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'not_found' && <button className={button} disabled={processing} onClick={() => void setMoney(row, 'not_found')}>Tidak ditemukan</button>}
               {accessLinks[row.order_id] && <button className={button} onClick={() => void navigator.clipboard.writeText(accessLinks[row.order_id])}>Salin link</button>}</div></td></tr>
         })}

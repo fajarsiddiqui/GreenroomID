@@ -10,8 +10,8 @@ type Account = {
   max_uses: number | null; used_count: number
 }
 const input = 'mt-2 min-h-11 w-full rounded-xl border border-greenroom-input-border bg-white px-3 text-greenroom-ink disabled:opacity-60'
-const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-4 font-bold disabled:opacity-50'
-const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
+const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-4 font-bold text-greenroom-ink disabled:opacity-50'
+const primary = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-primary bg-greenroom-primary px-4 font-bold text-white hover:bg-greenroom-primary-hover disabled:opacity-50'
 const optionLabel = (variant: Variant) => `${variant.product?.name ?? 'Produk'} · ${variant.option_values.join(' / ') || 'Produk utama'}`
 
 export default function AdminStokAkun() {

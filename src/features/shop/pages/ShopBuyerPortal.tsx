@@ -7,7 +7,7 @@ type OrderRow = { id: string; order_code: string; created_at: string; price: num
 type Opened = { order_code: string; email: string; password: string; has_totp: boolean; product: { name: string; terms: string | null } | null; access_expires_at: string | null }
 const input = 'min-h-11 w-full rounded-xl border border-greenroom-input-border bg-white px-3 py-2 text-greenroom-ink'
 const button = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-4 font-bold text-greenroom-ink disabled:opacity-50'
-const primary = `${button} border-greenroom-primary bg-greenroom-primary text-white`
+const primary = 'inline-flex min-h-11 items-center justify-center rounded-xl border border-greenroom-primary bg-greenroom-primary px-4 font-bold text-white hover:bg-greenroom-primary-hover disabled:opacity-50'
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
 
 async function call<T>(name: string, body: Record<string, unknown>): Promise<T> {
@@ -22,6 +22,7 @@ async function call<T>(name: string, body: Record<string, unknown>): Promise<T> 
 export default function ShopBuyerPortal({ accessLink = false }: { accessLink?: boolean }) {
   const { orderId } = useParams(); const navigate = useNavigate()
   const [phone, setPhone] = useState(''); const [password, setPassword] = useState(''); const [session, setSession] = useState(() => sessionStorage.getItem('gr_buyer_session') ?? '')
+  const [accessToken, setAccessToken] = useState('')
   const [orders, setOrders] = useState<OrderRow[]>([]); const [opened, setOpened] = useState<Opened | null>(null)
   const [otp, setOtp] = useState(''); const [otpEnd, setOtpEnd] = useState(0); const [clock, setClock] = useState(Date.now()); const [otpBusy, setOtpBusy] = useState(false)
   const [loading, setLoading] = useState(false); const [error, setError] = useState('')
@@ -37,13 +38,14 @@ export default function ShopBuyerPortal({ accessLink = false }: { accessLink?: b
     if (!orderId) return
     let active = true
     const linkToken = accessLink ? window.location.hash.slice(1) : ''
+    if (linkToken) setAccessToken(linkToken)
     const request: Record<string, unknown> = { order_id: orderId }
     if (linkToken) request.link_token = linkToken
     else if (session) request.session = session
     else return
     setLoading(true); setError('')
     void call<Opened>('shop-buyer-open-order', request).then((result) => {
-      if (active) { setOpened(result); if (linkToken) history.replaceState(null, '', window.location.pathname) }
+      if (active) setOpened(result)
     }).catch((cause) => { if (active) setError(cause instanceof Error && cause.message === 'access_expired' ? 'Masa akses akun ini sudah kedaluwarsa.' : 'Akses akun tidak tersedia. Masuk ke Akun Anda atau hubungi admin.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
@@ -62,15 +64,16 @@ export default function ShopBuyerPortal({ accessLink = false }: { accessLink?: b
   function logout() { sessionStorage.removeItem('gr_buyer_session'); setSession(''); setOrders([]); setOpened(null) }
   async function copy(value: string) { try { await navigator.clipboard.writeText(value); return true } catch { setError('Gagal menyalin. Silakan salin manual.'); return false } }
   async function takeOtp() {
-    if (!orderId || !session || otpBusy) return
+    if (!orderId || (!session && !accessToken) || otpBusy) return
     setOtpBusy(true); setError('')
-    try { const result = await call<{ code: string; window_end_ms: number }>('shop-buyer-totp', { order_id: orderId, session }); setOtp(result.code); setOtpEnd(result.window_end_ms); setClock(Date.now()) }
+    try { const result = await call<{ code: string; window_end_ms: number }>('shop-buyer-totp', { order_id: orderId, ...(session ? { session } : { link_token: accessToken }) }); setOtp(result.code); setOtpEnd(result.window_end_ms); setClock(Date.now()) }
     catch { setError('Kode tidak tersedia. Pastikan masa akses masih aktif, lalu coba lagi atau hubungi admin.') }
     finally { setOtpBusy(false) }
   }
   async function copyOtp() {
     if (!otp) return
-    if (await copy(otp) && session && orderId && otpEnd) void reportOtpCopy({ source: 'buyer', id: orderId, token: session }, otpEnd)
+    const token = session || accessToken
+    if (await copy(otp) && token && orderId && otpEnd) void reportOtpCopy({ source: 'buyer', id: orderId, token, ...(session ? {} : { access: token }) }, otpEnd)
   }
 
   return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><div className="mx-auto max-w-3xl space-y-5">

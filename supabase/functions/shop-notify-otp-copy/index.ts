@@ -68,7 +68,8 @@ Deno.serve(async (request) => {
   try {
     const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
     const { data, error } = source === 'buyer'
-      ? await db.rpc('shop_record_buyer_otp_copy', { p_order_id: id, p_session_hash: await hashToken(token), p_window_start_ms: windowStartMs, p_copy_event_id: eventId })
+      ? await db.rpc('shop_record_buyer_otp_copy', { p_order_id: id, p_session_hash: typeof access === 'string' ? null : await hashToken(token),
+        p_window_start_ms: windowStartMs, p_copy_event_id: eventId, p_link_hash: typeof access === 'string' ? await hashToken(token) : null })
       : await db.rpc('shop_record_otp_copy', { p_source: source, p_id: id, p_token_hash: await hashToken(token),
         p_access_hash: typeof access === 'string' ? await hashToken(access) : null, p_window_start_ms: windowStartMs, p_copy_event_id: eventId })
     if (error) throw error
