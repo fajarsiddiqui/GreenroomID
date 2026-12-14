@@ -47,12 +47,14 @@ Deno.serve(async (request) => {
   const totp = typeof body.totp_secret === 'string' ? body.totp_secret.replace(/\s/g, '').toUpperCase() : ''
   const maxUses = body.max_uses
   const priority = body.priority
+  const hasVariant = typeof variantId === 'string'
   if ((!creating && (typeof accountId !== 'string' || !uuid.test(accountId)))
     || (variantId !== null && variantId !== undefined && (typeof variantId !== 'string' || !uuid.test(variantId)))
     || !emailPattern.test(email) || email.length > 320
     || (creating && !password) || password.length > 4096
     || (totp && !/^[A-Z2-7]{16,64}$/.test(totp))
-    || maxUses !== null
+    || (hasVariant && (typeof maxUses !== 'number' || !Number.isInteger(maxUses) || maxUses < 1 || maxUses > 9999))
+    || (!hasVariant && maxUses !== null)
     || !Number.isInteger(priority) || (priority as number) < 0 || (priority as number) > 9999) {
     return json({ error: 'invalid_input' }, 400, cors)
   }
@@ -75,6 +77,11 @@ Deno.serve(async (request) => {
     p_password_enc: values.password_enc ?? null, p_totp_enc: values.totp_secret_enc ?? null,
     p_max_uses: maxUses, p_priority: priority, p_changed_fields: changed
   })
-  if (result.error || !result.data) return json({ error: 'save_failed' }, 500, cors)
+  if (result.error || !result.data) {
+    const code = result.error?.message === 'stock_below_used' ? 'stock_below_used'
+      : result.error?.message === 'invalid_input' ? 'invalid_input'
+        : result.error?.message === 'invalid_variant' ? 'invalid_variant' : 'save_failed'
+    return json({ error: code }, code === 'save_failed' ? 500 : 400, cors)
+  }
   return json({ ok: true, account_id: result.data }, 200, cors)
 })

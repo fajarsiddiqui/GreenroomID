@@ -99,3 +99,6 @@ Adding catalog stock requires an explicit save action. Admin may permanently del
 
 ## D36. Checkout buyer identity form
 Checkout collects buyer name/initial, optional WhatsApp, city, and device type plus operating system, matching the primary delivery-link identity form. WhatsApp is stored as entered after trimming, accepts any characters up to 100, and is not required. City, name, and device selection remain required.
+
+## D38. Catalog account stock quotas
+Each account in Shop > Stok Akun has a finite checkout stock quota (`max_uses`) and a used count. Admin can set the quota when adding an account, edit account metadata and encrypted credentials, and add quota to an existing account. Checkout reserves one use at a time; account quota cannot be reduced below its used count. Every edit and stock adjustment is recorded in immutable audit logs. This supersedes D33's one-use-per-account limit for catalog checkout stock; legacy accounts remain separate.
