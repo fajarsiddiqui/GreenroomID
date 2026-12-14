@@ -7,9 +7,8 @@ import ShopGallery from './ShopGallery'
 import type { GalleryItem } from './ShopGallery'
 import { imageUrl } from '../lib/shopImages'
 import type { ShopImage } from '../lib/shopImages'
-import ShopRefundTerms from '../components/ShopRefundTerms'
 
-type Variant = { id: string; price: number | null; stock_count: number | null; option_values: string[]; accountAvailable: boolean }
+type Variant = { id: string; price: number | null; stock_count: number; option_values: string[] }
 type Product = {
   id: string
   name: string | null
@@ -29,7 +28,7 @@ async function fetchProducts(): Promise<Product[]> {
   const client = getShopSupabase()
   const { data, error } = await client
     .from('shop_products')
-    .select('id, name, category, description, terms, image_url, variation_axes, variants:shop_variants(id, price, stock_count, option_values)')
+    .select('id, name, category, description, terms, image_url, variation_axes, variants:shop_variants(id, price, option_values)')
     .eq('is_active', true)
     .eq('variants.is_active', true)
     .order('sort_order')
@@ -37,8 +36,8 @@ async function fetchProducts(): Promise<Product[]> {
   if (error) throw error
   const { data: stock, error: stockError } = await client.rpc('shop_variant_stock')
   if (stockError) throw stockError
-  const availability = new Map(((stock ?? []) as { variant_id: string; in_stock: boolean }[]).map((row) => [row.variant_id, row.in_stock]))
-  return ((data ?? []) as Product[]).map((product) => ({ ...product, variants: product.variants.map((variant) => ({ ...variant, accountAvailable: availability.get(variant.id) === true })) }))
+  const availableUnits = new Map(((stock ?? []) as { variant_id: string; stock_available: number }[]).map((row) => [row.variant_id, Number(row.stock_available)]))
+  return ((data ?? []) as Product[]).map((product) => ({ ...product, variants: product.variants.map((variant) => ({ ...variant, stock_count: availableUnits.get(variant.id) ?? 0 })) }))
 }
 async function fetchImages(productIds: string[]): Promise<ShopImage[]> {
   if (!productIds.length) return []
@@ -56,8 +55,8 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
   const [galleryOpen, setGalleryOpen] = useState(false)
   const selectedVariant = product.variants.find((variant) =>
     variant.option_values.every((value, index) => value === selectedValues[index]))
-  const soldOut = product.variants.length > 0 && product.variants.every((variant) => variant.stock_count === 0 || !variant.accountAvailable)
-  const selectedInStock = !!selectedVariant && selectedVariant.accountAvailable && selectedVariant.stock_count !== 0
+  const soldOut = product.variants.length > 0 && product.variants.every((variant) => variant.stock_count === 0)
+  const selectedInStock = !!selectedVariant && selectedVariant.stock_count > 0
   const productImages = images.filter((image) => !image.variant_id).sort((a, b) => a.sort_order - b.sort_order)
   const variantImages = images.filter((image) => image.variant_id && product.variants.some((variant) => variant.id === image.variant_id))
     .sort((a, b) => {
@@ -160,7 +159,6 @@ function Catalog() {
             {products.map((product) => <ProductCard key={product.id} product={product} images={images.data?.filter((image) => image.product_id === product.id) ?? []} />)}
           </div>
         )}
-        <div className="mt-8"><ShopRefundTerms /></div>
       </div>
     </main>
   )

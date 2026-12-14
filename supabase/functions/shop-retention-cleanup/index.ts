@@ -61,6 +61,11 @@ Deno.serve(async (request) => {
           if (!order.proof_path) return false
           const { error: storageError } = await db.storage.from('proofs').remove([order.proof_path])
           if (storageError) return false
+          const { data: proof, error: proofError } = await db.from('shop_payment_proofs')
+            .update({ proof_path: null, proof_deleted_at: new Date().toISOString() })
+            .eq('order_id', order.id).eq('proof_path', order.proof_path)
+            .is('proof_deleted_at', null).select('order_id').maybeSingle()
+          if (proofError || !proof) return false
           const { data: updated, error: updateError } = await db.from('shop_orders')
             .update({ proof_path: null, proof_deleted_at: new Date().toISOString() })
             .eq('id', order.id).eq('status', order.status)

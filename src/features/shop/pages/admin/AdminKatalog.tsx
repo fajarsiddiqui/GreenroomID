@@ -17,10 +17,10 @@ type CatalogProduct = {
   is_active: boolean
   sort_order: number
   variation_axes: VariationAxis[] | null
-  variants: { id: string; price: number | null; stock_count: number | null; option_values: string[] | null; is_active: boolean }[]
+  variants: { id: string; price: number | null; option_values: string[] | null; is_active: boolean }[]
 }
 
-type VariantDraft = { optionValues: string[]; price: string; stock: string; isActive: boolean; image: ShopImage | null; file: File | null; previewUrl?: string; removeImage: boolean }
+type VariantDraft = { optionValues: string[]; price: string; isActive: boolean; image: ShopImage | null; file: File | null; previewUrl?: string; removeImage: boolean }
 
 type Draft = {
   name: string
@@ -37,14 +37,14 @@ type SectionId = 'info' | 'sales' | 'media' | 'display'
 
 const sections: { id: SectionId; number: string; title: string; description: string }[] = [
   { id: 'info', number: '01', title: 'Informasi Produk', description: 'Nama, kategori, dan penjelasan produk' },
-  { id: 'sales', number: '02', title: 'Harga & Pilihan', description: 'Harga, stok, dan pilihan produk' },
+  { id: 'sales', number: '02', title: 'Harga & Pilihan', description: 'Harga dan pilihan produk' },
   { id: 'media', number: '03', title: 'Media', description: 'Gambar produk' },
   { id: 'display', number: '04', title: 'Tampilan Katalog', description: 'Status dan posisi produk' }
 ]
 
 const emptyDraft = (): Draft => ({
   name: '', category: '', description: '', terms: '', variationAxes: [],
-  variants: [{ optionValues: [], price: '', stock: '', isActive: true, image: null, file: null, removeImage: false }],
+  variants: [{ optionValues: [], price: '', isActive: true, image: null, file: null, removeImage: false }],
   sortOrder: '', isVisible: false
 })
 
@@ -68,7 +68,7 @@ function makeVariantDrafts(axes: VariationAxis[], existing: VariantDraft[] = [])
   return values.map((optionValues, index) => {
     const prior = existing.find((variant) => variantKey(variant.optionValues) === variantKey(optionValues))
     const positional = existing[index]?.optionValues.length === optionValues.length ? existing[index] : undefined
-    return prior ?? (positional ? { ...positional, optionValues } : { optionValues, price: '', stock: '', isActive: true, image: null, file: null, removeImage: false })
+    return prior ?? (positional ? { ...positional, optionValues } : { optionValues, price: '', isActive: true, image: null, file: null, removeImage: false })
   })
 }
 
@@ -100,7 +100,7 @@ export default function AdminKatalog() {
     let active = true
     async function load() {
       const [productResult, imageResult] = await Promise.all([
-        supabase.from('shop_products').select('id,name,category,description,terms,image_url,is_active,sort_order,variation_axes,variants:shop_variants(id,price,stock_count,option_values,is_active)').order('sort_order'),
+        supabase.from('shop_products').select('id,name,category,description,terms,image_url,is_active,sort_order,variation_axes,variants:shop_variants(id,price,option_values,is_active)').order('sort_order'),
         supabase.from('shop_images').select('id,product_id,variant_id,path,sort_order').order('sort_order')
       ])
       if (!active) return
@@ -142,7 +142,7 @@ export default function AdminKatalog() {
   function openEdit(product: CatalogProduct) {
     const variantDrafts = (product.variants ?? []).map((variant) => ({
       optionValues: variant.option_values ?? [], price: variant.price == null ? '' : String(variant.price),
-      stock: variant.stock_count == null ? '' : String(variant.stock_count), isActive: variant.is_active,
+      isActive: variant.is_active,
       image: images.find((item) => item.variant_id === variant.id) ?? null, file: null, removeImage: false
     }))
     setEditingProduct(product)
@@ -177,7 +177,7 @@ export default function AdminKatalog() {
 
   async function refreshCatalog() {
     const [productResult, imageResult] = await Promise.all([
-      supabase.from('shop_products').select('id,name,category,description,terms,image_url,is_active,sort_order,variation_axes,variants:shop_variants(id,price,stock_count,option_values,is_active)').order('sort_order'),
+      supabase.from('shop_products').select('id,name,category,description,terms,image_url,is_active,sort_order,variation_axes,variants:shop_variants(id,price,option_values,is_active)').order('sort_order'),
       supabase.from('shop_images').select('id,product_id,variant_id,path,sort_order').order('sort_order')
     ])
     if (productResult.error || imageResult.error) throw new Error('Gagal memuat ulang katalog.')
@@ -192,11 +192,10 @@ export default function AdminKatalog() {
     const axes = normalizeAxes(draft.variationAxes)
     const variants = makeVariantDrafts(axes, draft.variants)
     const invalidNumeric = variants.some((variant) =>
-      (variant.price !== '' && (!Number.isInteger(Number(variant.price)) || Number(variant.price) < 0)) ||
-      (variant.stock !== '' && (!Number.isInteger(Number(variant.stock)) || Number(variant.stock) < 0)))
+      variant.price !== '' && (!Number.isInteger(Number(variant.price)) || Number(variant.price) < 0))
     if (invalidNumeric) {
       setBusy(false)
-      setSaveError('Harga dan stok harus berupa angka nol atau lebih.')
+      setSaveError('Harga harus berupa angka nol atau lebih.')
       return
     }
     if (selectedFiles.some((file) => !imageAccept.split(',').includes(file.type))) {
@@ -218,7 +217,6 @@ export default function AdminKatalog() {
       p_variants: variants.map((variant) => ({
         option_values: variant.optionValues,
         price: variant.price === '' ? null : Number(variant.price),
-        stock_count: variant.stock === '' ? null : Number(variant.stock),
         is_active: variant.isActive
       }))
     })
@@ -305,7 +303,7 @@ export default function AdminKatalog() {
     if (section === 'sales') return <div className="space-y-6">
       <div className="rounded-2xl border border-greenroom-border bg-greenroom-bg/70 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h3 className="font-bold text-greenroom-ink">Pilihan produk</h3><p className="mt-1 text-sm text-greenroom-muted">Buat sampai dua kelompok pilihan. Setiap kombinasi punya harga, stok, dan gambar sendiri.</p></div>
+          <div><h3 className="font-bold text-greenroom-ink">Pilihan produk</h3><p className="mt-1 text-sm text-greenroom-muted">Buat sampai dua kelompok pilihan. Setiap kombinasi punya harga dan gambar sendiri. Stok mengikuti akun yang ditautkan ke variasi.</p></div>
           <button type="button" className={button} disabled={draft.variationAxes.length >= 2} onClick={() => setDraft((current) => ({ ...current, variationAxes: [...current.variationAxes, { name: '', options: [''] }] }))}>+ Tambah pilihan</button>
         </div>
         {draft.variationAxes.map((axis, index) => <div key={index} className="mt-4 rounded-xl border border-greenroom-border bg-white p-3 sm:p-4">
@@ -323,12 +321,12 @@ export default function AdminKatalog() {
         </div>)}
       </div>
       <div className="space-y-3">
-        <div><h3 className="font-bold text-greenroom-ink">Harga, stok &amp; gambar per variasi</h3><p className="mt-1 text-sm text-greenroom-muted">Semua kolom opsional. Stok kosong berarti belum ditentukan.</p></div>
+        <div><h3 className="font-bold text-greenroom-ink">Harga &amp; gambar per variasi</h3><p className="mt-1 text-sm text-greenroom-muted">Harga dan gambar bersifat opsional. Jumlah stok dikelola otomatis berdasarkan kuota akun di menu Stok Akun.</p></div>
         {draft.variants.map((variant, index) => <div key={variantKey(variant.optionValues)} className="rounded-2xl border border-greenroom-border bg-white p-4">
           <p className="mb-3 font-bold text-greenroom-ink">{variant.optionValues.filter(Boolean).join(' · ') || 'Produk utama'}</p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Harga"><div className="relative"><span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-greenroom-muted">Rp</span><input type="number" min="0" className={`${input} pl-10`} value={variant.price} onChange={(event) => updateVariant(index, { price: event.target.value })} placeholder="Kosongkan jika belum ditentukan" /></div></Field>
-            <Field label="Stok"><input type="number" min="0" className={input} value={variant.stock} onChange={(event) => updateVariant(index, { stock: event.target.value })} placeholder="Kosongkan jika belum ditentukan" /></Field>
+            <div className="rounded-xl border border-greenroom-border bg-greenroom-bg p-3 text-sm text-greenroom-muted">Stok akan dihitung dari sisa kuota akun yang terhubung dengan variasi ini.</div>
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <label className={`${button} cursor-pointer`}>Pilih gambar<input type="file" accept={imageAccept} className="sr-only" onChange={(event) => { const file = event.target.files?.[0] ?? null; const previewUrl = file ? URL.createObjectURL(file) : undefined; if (previewUrl) objectUrls.current.add(previewUrl); updateVariant(index, { file, previewUrl, removeImage: false }) }} /></label>

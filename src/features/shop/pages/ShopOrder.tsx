@@ -3,7 +3,6 @@ import type { FormEvent } from 'react'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { getShopSupabase } from '../lib/supabase'
-import ShopRefundTerms from '../components/ShopRefundTerms'
 import { saveStoredOrder } from '../lib/orderStorage'
 import { buildWhatsAppLink, shopContactQueryClient, useShopContact } from '../lib/shopContact'
 
@@ -215,7 +214,6 @@ function BuyerForm() {
             </section>
           </>
         )}
-        <ShopRefundTerms />
       </div>
     </main>
   )

@@ -6,3 +6,9 @@ verify_jwt = true
 
 [functions.shop-notify-otp-copy]
 verify_jwt = true
+
+[functions.shop-submit-proof]
+verify_jwt = true
+
+[functions.shop-admin-proof-url]
+verify_jwt = true
