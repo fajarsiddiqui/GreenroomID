@@ -53,6 +53,7 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
   const [selectedValues, setSelectedValues] = useState(firstVariant?.option_values ?? [])
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const [galleryOpen, setGalleryOpen] = useState(false)
+  const [openTextPanel, setOpenTextPanel] = useState<'description' | 'terms' | null>(null)
   const selectedVariant = product.variants.find((variant) =>
     variant.option_values.every((value, index) => value === selectedValues[index]))
   const soldOut = product.variants.length > 0 && product.variants.every((variant) => variant.stock_count === 0)
@@ -75,42 +76,58 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
   const currentUrl = selectedImage ? imageUrl(selectedImage.path) : productImages[0] ? imageUrl(productImages[0].path) : product.image_url ? (product.image_url.startsWith('http') ? product.image_url : imageUrl(product.image_url)) : null
   const currentAlt = `${product.name ?? 'Produk'}${selectedVariant?.option_values.length ? ` ${selectedVariant.option_values.join(' · ')}` : ''}`
   const toggleClass = (selected: boolean) =>
-    `min-h-11 min-w-11 rounded-greenroom-control border px-3 py-2 text-sm font-semibold ${selected
+    `min-h-9 min-w-9 rounded-greenroom-control border px-2.5 py-1.5 text-xs font-semibold ${selected
       ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink'
       : 'border-greenroom-input-border bg-white text-greenroom-muted'}`
 
   return (
-    <article className="flex flex-col gap-4 rounded-greenroom-card border border-greenroom-border bg-white p-4">
-      <button type="button" disabled={!gallery.length} onClick={() => setGalleryOpen(true)} className="aspect-[4/5] w-full overflow-hidden rounded-greenroom-control bg-greenroom-tint text-greenroom-muted disabled:cursor-default" aria-label={`Lihat gambar ${product.name ?? 'produk'}`}>
-        {currentUrl && failedUrl !== currentUrl ? <img key={currentUrl} src={currentUrl} alt={currentAlt} loading="lazy" onError={() => setFailedUrl(currentUrl)} className="h-full w-full object-contain" />
-          : <span>Gambar belum tersedia</span>}
-      </button>
-      {gallery.length > 0 && <button type="button" className="min-h-11 self-start rounded-greenroom-control border border-greenroom-input-border bg-white px-3 font-bold text-greenroom-ink" onClick={() => setGalleryOpen(true)}>Lihat semua gambar ({gallery.length})</button>}
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          {product.category && <p className="mb-1 text-xs font-bold uppercase tracking-wide text-greenroom-primary">{product.category}</p>}
-          <h2 className="text-lg font-extrabold text-greenroom-ink">{product.name || 'Produk'}</h2>
+    <article className="grid grid-cols-[84px_minmax(0,1fr)] gap-3 rounded-greenroom-card border border-greenroom-border bg-white p-3 sm:grid-cols-[120px_minmax(0,1fr)] sm:gap-4 sm:p-4">
+      <div className="space-y-2">
+        <button type="button" disabled={!gallery.length} onClick={() => setGalleryOpen(true)} className="aspect-[4/5] w-full overflow-hidden rounded-greenroom-control bg-greenroom-tint text-xs text-greenroom-muted disabled:cursor-default" aria-label={`Lihat gambar ${product.name ?? 'produk'}`}>
+          {currentUrl && failedUrl !== currentUrl ? <img key={currentUrl} src={currentUrl} alt={currentAlt} loading="lazy" onError={() => setFailedUrl(currentUrl)} className="h-full w-full object-contain" />
+            : <span className="px-1">Gambar belum tersedia</span>}
+        </button>
+        {gallery.length > 0 && <button type="button" className="min-h-8 w-full rounded-greenroom-control border border-greenroom-input-border bg-white px-1 text-xs font-semibold text-greenroom-ink" onClick={() => setGalleryOpen(true)}>Foto ({gallery.length})</button>}
+      </div>
+      <div className="flex min-w-0 flex-col gap-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            {product.category && <p className="mb-0.5 text-[10px] font-bold uppercase tracking-wide text-greenroom-primary sm:text-xs">{product.category}</p>}
+            <h2 className="break-words text-base font-extrabold leading-snug text-greenroom-ink sm:text-lg">{product.name || 'Produk'}</h2>
+          </div>
+          {soldOut && <span className="shrink-0 rounded-full bg-greenroom-danger-bg px-2 py-1 text-xs font-semibold text-greenroom-danger">Habis</span>}
         </div>
-        {soldOut && <span className="rounded-full bg-greenroom-danger-bg px-3 py-1 text-sm font-semibold text-greenroom-danger">Habis</span>}
+        <div className="grid grid-cols-2 gap-2">
+          {product.description && <ProductTextToggle title="Keterangan Produk" open={openTextPanel === 'description'} onClick={() => setOpenTextPanel((current) => current === 'description' ? null : 'description')} />}
+          {product.terms && <ProductTextToggle title="Ketentuan Produk" open={openTextPanel === 'terms'} onClick={() => setOpenTextPanel((current) => current === 'terms' ? null : 'terms')} />}
+        </div>
+        {product.variation_axes.map((axis, index) => <div key={axis.name} role="group" aria-label={`${axis.name} ${product.name ?? 'produk'}`}>
+          <p className="mb-1.5 text-xs font-semibold text-greenroom-ink sm:text-sm">{axis.name}</p>
+          <div className="flex flex-wrap gap-1.5">{axis.options.map((option) => <button key={option} type="button"
+            className={toggleClass(selectedValues[index] === option)} aria-pressed={selectedValues[index] === option}
+            onClick={() => setSelectedValues((current) => current.map((value, position) => position === index ? option : value))}>{option}</button>)}</div>
+        </div>)}
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t border-greenroom-border pt-2.5">
+          <div className="min-w-0">
+            <span className="block text-[10px] text-greenroom-muted sm:text-xs">Harga</span>
+            <strong className="block text-base leading-tight text-greenroom-ink sm:text-lg">
+              {selectedVariant?.price != null ? `Rp ${priceFormatter.format(selectedVariant.price)}` : 'Tanya admin untuk harga'}
+            </strong>
+            {selectedVariant?.stock_count != null && <p className="mt-1 text-[10px] text-greenroom-muted sm:text-xs">Stok variasi ini: {selectedVariant.stock_count}</p>}
+          </div>
+          {selectedInStock && selectedVariant?.price != null ?
+            <button type="button" onClick={() => navigate(`/shop/beli/${selectedVariant.id}`)} className="inline-flex min-h-10 min-w-24 flex-1 items-center justify-center rounded-greenroom-control bg-greenroom-primary px-4 text-sm font-bold text-white hover:bg-greenroom-primary-hover sm:flex-none">Beli</button>
+            : <button type="button" disabled className="min-h-10 min-w-24 flex-1 cursor-not-allowed rounded-greenroom-control bg-greenroom-bg px-4 text-sm font-bold text-greenroom-muted sm:flex-none">{selectedInStock ? 'Harga belum tersedia' : 'Habis'}</button>}
+        </div>
       </div>
-      <ProductTextDrawer title="Keterangan Produk" content={product.description} />
-      <ProductTextDrawer title="Ketentuan Produk" content={product.terms} />
-      {product.variation_axes.map((axis, index) => <div key={axis.name} role="group" aria-label={`${axis.name} ${product.name ?? 'produk'}`}>
-        <p className="mb-2 text-sm font-semibold text-greenroom-ink">{axis.name}</p>
-        <div className="flex flex-wrap gap-2">{axis.options.map((option) => <button key={option} type="button"
-          className={toggleClass(selectedValues[index] === option)} aria-pressed={selectedValues[index] === option}
-          onClick={() => setSelectedValues((current) => current.map((value, position) => position === index ? option : value))}>{option}</button>)}</div>
-      </div>)}
-      <div className="mt-auto flex items-baseline justify-between gap-2">
-        <span className="text-sm text-greenroom-muted">Harga</span>
-        <strong className="text-xl text-greenroom-ink">
-          {selectedVariant?.price != null ? `Rp ${priceFormatter.format(selectedVariant.price)}` : 'Tanya admin untuk harga'}
-        </strong>
-      </div>
-      {selectedVariant?.stock_count != null && <p className="text-sm text-greenroom-muted">Stok variasi ini: {selectedVariant.stock_count}</p>}
-      {selectedInStock && selectedVariant?.price != null ?
-        <button type="button" onClick={() => navigate(`/shop/beli/${selectedVariant.id}`)} className="inline-flex min-h-11 w-full items-center justify-center rounded-greenroom-control bg-greenroom-primary px-5 font-bold text-white hover:bg-greenroom-primary-hover">Beli</button>
-        : <button type="button" disabled className="min-h-11 w-full cursor-not-allowed rounded-greenroom-control bg-greenroom-bg px-5 font-bold text-greenroom-muted">{selectedInStock ? 'Harga belum tersedia' : 'Habis'}</button>}
+      {openTextPanel && <div className="col-span-full overflow-hidden rounded-greenroom-card border border-greenroom-border bg-white">
+        <div className="border-b border-greenroom-border px-3 py-2 text-sm font-bold text-greenroom-ink">
+          {openTextPanel === 'description' ? 'Keterangan Produk' : 'Ketentuan Produk'}
+        </div>
+        <div className="px-3 py-2.5 text-sm leading-relaxed text-greenroom-muted">
+          <p className="whitespace-pre-wrap">{openTextPanel === 'description' ? product.description : product.terms}</p>
+        </div>
+      </div>}
       {galleryOpen && <ShopGallery items={gallery} onClose={() => setGalleryOpen(false)} onSelect={(id) => {
         const variant = product.variants.find((row) => row.id === id)
         if (variant) setSelectedValues(variant.option_values)
@@ -120,17 +137,12 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
   )
 }
 
-function ProductTextDrawer({ title, content }: { title: string; content: string | null }) {
-  if (!content) return null
+function ProductTextToggle({ title, open, onClick }: { title: string; open: boolean; onClick: () => void }) {
   return (
-    <details className="rounded-greenroom-card border border-greenroom-border bg-white">
-      <summary className="min-h-12 cursor-pointer px-4 py-3 font-bold text-greenroom-ink">
-        {title}
-      </summary>
-      <div className="border-t border-greenroom-border px-4 py-3 text-sm leading-relaxed text-greenroom-muted">
-        <p className="whitespace-pre-wrap">{content}</p>
-      </div>
-    </details>
+    <button type="button" aria-expanded={open} onClick={onClick} className={`flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-greenroom-control border px-2.5 py-1.5 text-left text-xs font-bold ${open ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink' : 'border-greenroom-border bg-white text-greenroom-ink'}`}>
+      <span className="truncate">{title}</span>
+      <span aria-hidden="true" className="shrink-0">{open ? '−' : '+'}</span>
+    </button>
   )
 }
 
@@ -151,14 +163,14 @@ function Catalog() {
         <p className="mt-2 mb-8 max-w-2xl text-greenroom-muted">Pilih variasi produk yang ingin dibeli.</p>
         {(isError || images.isError) && <p role="alert" className="text-greenroom-danger">Gagal memuat produk</p>}
         {isPending && (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-label="Memuat produk">
-            {[0, 1, 2].map((item) => (
-              <div key={item} className="h-96 animate-pulse rounded-greenroom-card bg-greenroom-border" />
+          <div className="grid gap-4 lg:grid-cols-2" aria-label="Memuat produk">
+            {[0, 1].map((item) => (
+              <div key={item} className="h-56 animate-pulse rounded-greenroom-card bg-greenroom-border" />
             ))}
           </div>
         )}
         {products && (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-2">
             {products.map((product) => <ProductCard key={product.id} product={product} images={images.data?.filter((image) => image.product_id === product.id) ?? []} />)}
           </div>
         )}
