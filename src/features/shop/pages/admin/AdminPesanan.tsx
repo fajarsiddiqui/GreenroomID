@@ -8,6 +8,38 @@ const button = 'inline-flex min-h-10 items-center justify-center rounded-xl bord
 const primary = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-primary bg-greenroom-primary px-3 font-bold text-white hover:bg-greenroom-primary-hover disabled:opacity-50'
 const confirmButton = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50'
 const money = (value: number) => `Rp ${new Intl.NumberFormat('id-ID').format(value)}`
+const receiptStatusLabels: Record<string, string> = {
+  not_submitted: 'Belum ada bukti', processing: 'Sedang diperiksa', matched: 'Bukti cocok',
+  mismatch: 'Bukti tidak cocok', needs_reupload: 'Foto perlu diunggah ulang', needs_review: 'Perlu ditinjau admin', reused: 'Bukti pernah dipakai',
+}
+const receiptReasonLabels: Record<string, string> = {
+  amount_mismatch: 'Nominal pada bukti berbeda dari harga pesanan.',
+  merchant_mismatch: 'Nama merchant pada bukti tidak cocok dengan merchant Shop.',
+  transaction_time_outside_window: 'Waktu pembayaran berada di luar batas waktu pesanan.',
+  payment_not_successful: 'Bukti belum menunjukkan pembayaran berhasil.',
+  image_unreadable: 'Foto buram atau terpotong. Minta buyer mengunggah ulang.',
+  receipt_ambiguous: 'Rincian bukti kurang jelas untuk diperiksa otomatis.',
+  analysis_unavailable: 'Analisis otomatis gagal. Bukti perlu diperiksa admin.',
+  analysis_timeout: 'Analisis terlalu lama dan berhenti. Bukti perlu diperiksa admin.',
+  max_price_exceeded: 'Tarif model melewati batas biaya yang diizinkan. Struk belum dianalisis.',
+  provider_not_configured: 'Kunci MartLLM belum tersedia di Supabase.',
+  live_price_unavailable: 'Harga model MartLLM tidak dapat diperiksa.',
+  invalid_model_response: 'AI mengirim hasil yang tidak bisa dibaca.',
+  proof_unavailable: 'File bukti tidak ditemukan di penyimpanan.',
+}
+const moneyStatusLabels: Record<string, string> = { pending: 'Belum diperiksa', unreconciled: 'Belum dicocokkan', confirmed: 'Uang masuk dikonfirmasi', not_found: 'Belum ditemukan di mutasi' }
+const accessStatusLabels: Record<string, string> = { pending: 'Belum aktif', active: 'Aktif', expired: 'Kedaluwarsa', revoked: 'Dicabut' }
+
+function friendlyFunctionError(code: string) {
+  const labels: Record<string, string> = {
+    forbidden: 'Sesi admin tidak memiliki izin.', unauthorized: 'Sesi admin sudah berakhir. Masuk kembali.',
+    proof_not_found: 'File bukti tidak ditemukan di penyimpanan.', buyer_not_found: 'Data akun buyer tidak ditemukan.',
+    password_decryption_failed: 'Password tersimpan tidak dapat dibuka. Periksa kunci enkripsi di Supabase.',
+    request_failed: 'Permintaan gagal diproses.', invalid_status: 'Status pesanan sudah berubah. Muat ulang daftar.',
+    note_required: 'Catatan persetujuan wajib diisi.',
+  }
+  return labels[code] ?? 'Permintaan gagal diproses. Coba muat ulang atau periksa log admin.'
+}
 
 async function functionErrorCode(error: unknown): Promise<string> {
   const context = (error as { context?: { clone?: () => { json?: () => Promise<unknown> } } } | null)?.context
@@ -33,6 +65,9 @@ export default function AdminPesanan() {
   const [revealedBuyerPassword, setRevealedBuyerPassword] = useState<Record<string, string>>({})
   const [accessLinks, setAccessLinks] = useState<Record<string, string>>({})
   const [receiptActionId, setReceiptActionId] = useState('')
+  const [activationDraftId, setActivationDraftId] = useState('')
+  const [activationNote, setActivationNote] = useState('')
+  const [actionFeedbackById, setActionFeedbackById] = useState<Record<string, string>>({})
   const load = useCallback(async () => {
     setLoading(true); setError('')
     const { data, error: rpcError } = await supabase.rpc('shop_admin_list_orders', { p_status: 'waiting_verification' })
@@ -68,7 +103,7 @@ export default function AdminPesanan() {
     setProofBusyId('')
     if (invokeError || typeof data?.signed_url !== 'string') {
       const code = await functionErrorCode(invokeError)
-      setError(code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti. Masuk kembali ke dashboard.' : `Bukti tidak dapat dibuka (${code}). Muat ulang, lalu coba lagi.`); return
+      setError(code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti. Masuk kembali ke dashboard.' : `${friendlyFunctionError(code)} Muat ulang, lalu coba lagi.`); return
     }
     setProofUrlById((current) => ({ ...current, [order.order_id]: data.signed_url as string }))
   }
@@ -80,7 +115,7 @@ export default function AdminPesanan() {
     setProofBusyId('')
     if (invokeError || typeof data?.signed_url !== 'string') {
       const code = await functionErrorCode(invokeError)
-      setError(code === 'proof_not_found' ? 'File bukti tidak ditemukan di penyimpanan.' : code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti.' : `Bukti tidak dapat dibuka (${code}).`); return
+      setError(code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki akses untuk membuka bukti.' : `${friendlyFunctionError(code)} Bukti tidak dapat dibuka.`); return
     }
     setProofUrlById((current) => ({ ...current, [order.order_id]: data.signed_url as string }))
   }
@@ -92,27 +127,38 @@ export default function AdminPesanan() {
     setReceiptActionId('')
     if (invokeError || typeof data?.password !== 'string') {
       const code = await functionErrorCode(invokeError)
-      const message = code === 'password_decryption_failed' ? 'Password tersimpan tidak dapat didekripsi. Periksa kunci buyer di Supabase.'
-        : code === 'buyer_not_found' ? 'Data akun buyer tidak ditemukan.'
-          : code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki izin untuk melihat password.'
-            : `Password buyer tidak dapat dibuka (${code}).`
+      const message = code === 'forbidden' || code === 'unauthorized' ? 'Sesi admin tidak memiliki izin untuk melihat password.' : friendlyFunctionError(code)
       setError(message); return
     }
     setRevealedBuyerPassword((current) => ({ ...current, [order.buyer_id!]: data.password }))
   }
 
   async function activateBuyerAccess(order: ReceiptOrder) {
+    if (!activationNote.trim()) { setActionFeedbackById((current) => ({ ...current, [order.order_id]: 'Isi catatan persetujuan manual terlebih dahulu.' })); return }
     const raw = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, '0')).join('')
     const bytes = Uint8Array.from(raw.match(/../g)!, (part) => parseInt(part, 16))
     const tokenHash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('')
-    const note = window.prompt('Catatan persetujuan manual:')
-    if (!note?.trim()) return
     setReceiptActionId(order.order_id); setError('')
-    const { error: actionError } = await supabase.rpc('shop_admin_activate_order_access', { p_order_id: order.order_id, p_token_hash: tokenHash, p_note: note.trim() })
+    const { error: actionError } = await supabase.rpc('shop_admin_activate_order_access', { p_order_id: order.order_id, p_token_hash: tokenHash, p_note: activationNote.trim() })
     setReceiptActionId('')
-    if (actionError) { setError('Gagal mengaktifkan akses.'); return }
+    if (actionError) {
+      const detail = `${actionError.code ?? ''} ${actionError.message ?? ''}`.toLowerCase()
+      const message = detail.includes('unauthorized') || actionError.code === '42501'
+        ? 'Sesi admin tidak berwenang. Masuk kembali ke dashboard admin.'
+        : detail.includes('invalid_status')
+          ? 'Order sudah berubah status atau bukti belum tersimpan. Muat ulang daftar order.'
+        : detail.includes('note_required')
+            ? 'Catatan persetujuan wajib diisi.'
+            : actionError.code === 'PGRST202'
+              ? 'Fitur aktivasi belum tersedia di database Supabase. Perbarui fungsi database Shop.'
+              : `${friendlyFunctionError(actionError.code ?? 'request_failed')} Gagal mengaktifkan akses.`
+      setActionFeedbackById((current) => ({ ...current, [order.order_id]: message })); return
+    }
     const link = `${window.location.origin}/shop/akses/${order.order_id}#${raw}`
-    setAccessLinks((current) => ({ ...current, [order.order_id]: link })); await loadReceipts()
+    setAccessLinks((current) => ({ ...current, [order.order_id]: link }))
+    setActionFeedbackById((current) => ({ ...current, [order.order_id]: 'Akses diaktifkan. Link siap disalin.' }))
+    setActivationDraftId(''); setActivationNote('')
+    await loadReceipts()
   }
 
   async function setMoney(order: ReceiptOrder, status: 'confirmed' | 'not_found') {
@@ -145,16 +191,22 @@ export default function AdminPesanan() {
           return <tr key={row.order_id} className="border-t border-greenroom-border align-top"><td className="p-3"><strong>{row.order_code}</strong><p className="text-xs text-greenroom-muted">{new Date(row.created_at).toLocaleString('id-ID')}</p></td>
             <td className="p-3">{row.buyer_name}<p>{row.buyer_phone || 'tidak tersedia'}</p><p className="text-xs text-greenroom-muted">{row.buyer_city} · {row.buyer_device}</p>{row.buyer_id && <div className="mt-1">{revealedBuyerPassword[row.buyer_id] ? <span>Password: {revealedBuyerPassword[row.buyer_id]}</span> : <button className="underline" disabled={processing} onClick={() => void revealBuyerPassword(row)}>Lihat password</button>}</div>}</td>
             <td className="p-3">{row.product_name ?? 'Produk'}<p>{row.option_values?.join(' / ') || 'Utama'}</p></td><td className="p-3">{money(row.price)}</td>
-            <td className="max-w-64 p-3">Merchant: {String(extracted.merchant_name ?? '—')}<p>Nominal: {extracted.payment_amount_idr == null ? '—' : money(Number(extracted.payment_amount_idr))}</p><p>Waktu: {String(extracted.transaction_date ?? '—')} {String(extracted.transaction_time ?? '')}</p><p>Ref: {String(extracted.reference_number ?? '—')}</p><p>AI: {row.model_id ?? '—'} · {row.prompt_tokens ?? 0}/{row.completion_tokens ?? 0} token · ${row.billed_usd ?? '—'}</p></td>
-            <td className="p-3">{row.receipt_status}{row.receipt_reason && <p className="text-xs text-greenroom-danger">{row.receipt_reason}</p>}</td><td className="p-3">{row.money_status}</td><td className="p-3">{row.access_status}{row.access_expires_at && <p className="text-xs">s.d. {new Date(row.access_expires_at).toLocaleString('id-ID')}</p>}</td>
+            <td className="max-w-64 p-3">Merchant: {String(extracted.merchant_name ?? '—')}<p>Nominal: {extracted.payment_amount_idr == null ? '—' : money(Number(extracted.payment_amount_idr))}</p><p>Waktu: {String(extracted.transaction_date ?? '—')} {String(extracted.transaction_time ?? '')}</p><p>Nomor referensi: {String(extracted.reference_number ?? '—')}</p><p>Model AI: {row.model_id ? 'Gemini 3.1 Flash-Lite' : 'Belum ada hasil'} · {row.prompt_tokens ?? 0} token masuk / {row.completion_tokens ?? 0} token keluar · Biaya: ${row.billed_usd ?? '—'}</p></td>
+            <td className="p-3">{receiptStatusLabels[row.receipt_status] ?? 'Status bukti perlu diperiksa'}{row.receipt_reason && <p className="text-xs text-greenroom-danger">{receiptReasonLabels[row.receipt_reason] ?? 'Analisis belum selesai. Bukti perlu diperiksa admin.'}</p>}</td><td className="p-3">{moneyStatusLabels[row.money_status] ?? 'Status uang perlu diperiksa'}</td><td className="p-3">{accessStatusLabels[row.access_status] ?? 'Status akses perlu diperiksa'}{row.access_expires_at && <p className="text-xs">s.d. {new Date(row.access_expires_at).toLocaleString('id-ID')}</p>}</td>
             <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && (proofUrlById[row.order_id]
               ? <a className={button} href={proofUrlById[row.order_id]} target="_blank" rel="noreferrer">Buka bukti</a>
               : <button className={button} disabled={!!proofBusyId} onClick={() => void loadReceiptProof(row)}>{proofBusyId === row.order_id ? 'Memuat bukti…' : 'Bukti'}</button>)}
-              {row.status === 'waiting_verification' && row.access_status !== 'active' && row.access_status !== 'revoked' && <button className={button} disabled={processing} onClick={() => void activateBuyerAccess(row)}>Aktifkan + link</button>}
+              {row.status === 'waiting_verification' && row.access_status !== 'active' && row.access_status !== 'revoked' && <button className={button} disabled={processing} onClick={() => { setActivationDraftId(row.order_id); setActivationNote(''); setActionFeedbackById((current) => ({ ...current, [row.order_id]: '' })); setError('') }}>{processing ? 'Mengaktifkan…' : 'Aktifkan + link'}</button>}
               {row.access_status === 'active' && <button className={button} disabled={processing} onClick={() => void revokeBuyerAccess(row)}>Cabut</button>}
               {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'confirmed' && <button className={confirmButton} disabled={processing} onClick={() => void setMoney(row, 'confirmed')}>Konfirmasi uang masuk</button>}
               {['active','expired','revoked'].includes(row.access_status) && row.money_status !== 'not_found' && <button className={button} disabled={processing} onClick={() => void setMoney(row, 'not_found')}>Tidak ditemukan</button>}
-              {accessLinks[row.order_id] && <button className={button} onClick={() => void navigator.clipboard.writeText(accessLinks[row.order_id])}>Salin link</button>}</div></td></tr>
+              {accessLinks[row.order_id] && <button className={button} onClick={() => void navigator.clipboard.writeText(accessLinks[row.order_id])}>Salin link</button>}</div>
+              {activationDraftId === row.order_id && <form className="mt-3 min-w-64 space-y-2 rounded-xl border border-greenroom-border bg-greenroom-bg p-3" onSubmit={(event) => { event.preventDefault(); void activateBuyerAccess(row) }}>
+                <label className="block text-xs font-semibold">Catatan persetujuan manual<input autoFocus required maxLength={500} className="mt-1 min-h-10 w-full rounded-lg border border-greenroom-input-border bg-white px-3 text-sm" value={activationNote} onChange={(event) => setActivationNote(event.target.value)} placeholder="Contoh: disetujui setelah pemeriksaan admin" /></label>
+                <div className="flex gap-2"><button className={confirmButton} type="submit" disabled={processing || !activationNote.trim()}>{processing ? 'Memproses…' : 'Setujui & buat link'}</button><button className={button} type="button" disabled={processing} onClick={() => { setActivationDraftId(''); setActivationNote('') }}>Batal</button></div>
+              </form>}
+              {actionFeedbackById[row.order_id] && <p role="status" className="mt-2 max-w-64 text-xs font-semibold text-greenroom-danger">{actionFeedbackById[row.order_id]}</p>}
+            </td></tr>
         })}
       </tbody></table></div>
     </section>
