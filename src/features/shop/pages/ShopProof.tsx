@@ -109,8 +109,8 @@ function ShopProofPage() {
         const detail = typeof analysis.detail_code === 'string' ? ` (${analysis.detail_code})` : ''
         setError(`Analisis tidak tersedia${detail}. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.`); setNeedsAdmin(true); return
       }
+      if (analysis.receipt_status === 'processing') { navigate(`/shop/order/${kode}`, { replace: true }); return }
       if (analysis.receipt_status === 'matched') { navigate(`/shop/akun/${order.order_id}`, { replace: true }); return }
-      if (analysis.receipt_status === 'needs_reupload') { setError('Foto buram atau terpotong. Silakan unggah foto yang lebih jelas.'); setInfo((current) => current ? { ...current, status: 'waiting_verification', receipt_status: 'needs_reupload' } : current); return }
       const reasons: Record<string, string> = { amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status pada bukti belum menunjukkan pembayaran berhasil.', receipt_ambiguous: 'Rincian struk tidak terbaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' }
       setError(`${reasons[analysis.reason] ?? 'Bukti perlu diperiksa admin.'} Anda tidak perlu membayar ulang.`); setNeedsAdmin(true)
     } catch (cause) {
@@ -119,11 +119,11 @@ function ShopProofPage() {
   }
 
   if (!order) return <main className="min-h-screen bg-greenroom-bg p-5 font-greenroom-sans text-greenroom-ink"><section className={card}><h1 className="text-2xl font-extrabold">Akses pesanan tidak ditemukan</h1><p className="my-4">Buka pesanan dari browser yang digunakan saat membeli.</p><Link className={secondary} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link></section></main>
-  if ((info?.status === 'waiting_verification' && info.receipt_status !== 'needs_reupload') || info?.status === 'verified') return <Navigate to={`/shop/order/${kode}`} replace />
+  if (info?.status === 'waiting_verification' || info?.status === 'verified') return <Navigate to={`/shop/order/${kode}`} replace />
   return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><section className={`${card} space-y-5`}>
     <header><p className="text-sm font-semibold text-greenroom-muted">Pesanan {kode}</p><h1 className="mt-1 text-2xl font-extrabold">Unggah bukti pembayaran</h1></header>
     {loading && <p role="status">Memuat pesanan…</p>}
-    {(info?.status === 'draft' || info?.receipt_status === 'needs_reupload') && <>
+    {info?.status === 'draft' && <>
       <p>Pastikan nominal transfer sama dengan jumlah pesanan.</p>
       <p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(info.price)}</p>
       {method?.qris_image_path ? <img className="mx-auto max-h-[380px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(method.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum tersedia. Hubungi admin.</p>}
