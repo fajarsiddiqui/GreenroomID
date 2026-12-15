@@ -103,6 +103,10 @@ Checkout collects buyer name/initial, optional WhatsApp, city, and device type p
 ## D38. Catalog account stock quotas
 Each account in Shop > Stok Akun has a finite checkout stock quota (`max_uses`) and a used count. Admin can set the quota when adding an account, edit account metadata and encrypted credentials, and add quota to an existing account. Checkout reserves one use at a time; account quota cannot be reduced below its used count. Every edit and stock adjustment is recorded in immutable audit logs. This supersedes D33's one-use-per-account limit for catalog checkout stock; legacy accounts remain separate.
 
+## D39. Shop test-data cleanup
+
+Admin can temporarily enable Shop > Data Uji, explicitly mark an account as test data, review linked orders, active access, and proof files, then clean it up. Cleanup deletes the account credentials and proof files, revokes linked access, removes receipt/stock-link metadata and buyer credentials when the buyer has no other orders, and anonymizes linked order identities. Order rows are retained as hidden test archives, and immutable audit logs are never edited or deleted. Marking a test account disables it for new use; unmarking it does not reactivate it automatically.
+
 ## D39. Catalog stock totals and payment proof records
 Public variation stock is calculated from the remaining quota of active checkout accounts attached to that variation; the old manually entered catalog stock count is no longer used. Legacy accounts are detached from catalog variations without deleting account rows, account secrets, orders, OTP history, or audit logs. Shop no longer shows a global refund/terms panel; each product's terms remain authoritative. A submitted QRIS proof creates one private, service-written `shop_payment_proofs` row per order with account/variant/order IDs, expected and buyer-declared amounts, method, proof path, timestamp, hashed IP, and buyer identity/device snapshot. Proof images remain private; admins use short-lived signed URLs. Proof files are deleted and identity snapshots anonymized on the existing 90-day retention schedule, while proof/payment metadata and order history remain.
 

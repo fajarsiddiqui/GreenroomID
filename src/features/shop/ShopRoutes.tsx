@@ -18,6 +18,7 @@ const AdminKodeOtp = lazy(() => import('./pages/admin/AdminKodeOtp'))
 const AdminPembayaran = lazy(() => import('./pages/admin/AdminPembayaran'))
 const AdminStokAkun = lazy(() => import('./pages/admin/AdminStokAkun'))
 const AdminPesanan = lazy(() => import('./pages/admin/AdminPesanan'))
+const AdminDataUji = lazy(() => import('./pages/admin/AdminDataUji'))
 
 export default function ShopRoutes() {
   return (
@@ -37,6 +38,7 @@ export default function ShopRoutes() {
         <Route path="pesanan" element={<AdminPesanan />} />
         <Route path="metode-pembayaran" element={<AdminPembayaran />} />
         <Route path="akun" element={<AdminAkun />} />
+        <Route path="data-uji" element={<AdminDataUji />} />
         <Route path="kode-otp" element={<AdminKodeOtp />} />
         <Route path="log" element={<AdminLog />} />
         <Route path="penilaian" element={<AdminPenilaian />} />

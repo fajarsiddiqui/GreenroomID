@@ -3,7 +3,7 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { supabase } from '../../../supabase'
 
 const links = [
-  ['produk', 'Katalog'], ['stok-akun', 'Stok Akun'], ['pesanan', 'Pesanan'], ['metode-pembayaran', 'Metode Pembayaran'], ['akun', 'Akun'], ['kode-otp', 'Kode OTP'], ['otp-ulang', 'OTP Ulang'], ['penilaian', 'Penilaian'], ['log', 'Log']
+  ['produk', 'Katalog'], ['stok-akun', 'Stok Akun'], ['pesanan', 'Pesanan'], ['metode-pembayaran', 'Metode Pembayaran'], ['akun', 'Akun'], ['data-uji', 'Data Uji'], ['kode-otp', 'Kode OTP'], ['otp-ulang', 'OTP Ulang'], ['penilaian', 'Penilaian'], ['log', 'Log']
 ] as const
 
 export default function ShopAdminShell({ children }: { children: ReactNode }) {
