@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import type { PointerEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { getShopSupabase } from '../lib/supabase'
@@ -98,8 +99,8 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
           {soldOut && <span className="shrink-0 rounded-full bg-greenroom-danger-bg px-2 py-1 text-xs font-semibold text-greenroom-danger">Habis</span>}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {product.description && <ProductTextToggle title="Keterangan Produk" open={openTextPanel === 'description'} onClick={() => setOpenTextPanel((current) => current === 'description' ? null : 'description')} />}
-          {product.terms && <ProductTextToggle title="Ketentuan Produk" open={openTextPanel === 'terms'} onClick={() => setOpenTextPanel((current) => current === 'terms' ? null : 'terms')} />}
+          {product.description && <ProductTextTooltip id="description" title="Keterangan Produk" content={product.description} open={openTextPanel === 'description'} onOpenChange={setOpenTextPanel} />}
+          {product.terms && <ProductTextTooltip id="terms" title="Ketentuan Produk" content={product.terms} open={openTextPanel === 'terms'} onOpenChange={setOpenTextPanel} align="right" />}
         </div>
         {product.variation_axes.map((axis, index) => <div key={axis.name} role="group" aria-label={`${axis.name} ${product.name ?? 'produk'}`}>
           <p className="mb-1.5 text-xs font-semibold text-greenroom-ink sm:text-sm">{axis.name}</p>
@@ -120,14 +121,6 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
             : <button type="button" disabled className="min-h-10 min-w-24 flex-1 cursor-not-allowed rounded-greenroom-control bg-greenroom-bg px-4 text-sm font-bold text-greenroom-muted sm:flex-none">{selectedInStock ? 'Harga belum tersedia' : 'Habis'}</button>}
         </div>
       </div>
-      {openTextPanel && <div className="col-span-full overflow-hidden rounded-greenroom-card border border-greenroom-border bg-white">
-        <div className="border-b border-greenroom-border px-3 py-2 text-sm font-bold text-greenroom-ink">
-          {openTextPanel === 'description' ? 'Keterangan Produk' : 'Ketentuan Produk'}
-        </div>
-        <div className="px-3 py-2.5 text-sm leading-relaxed text-greenroom-muted">
-          <p className="whitespace-pre-wrap">{openTextPanel === 'description' ? product.description : product.terms}</p>
-        </div>
-      </div>}
       {galleryOpen && <ShopGallery items={gallery} onClose={() => setGalleryOpen(false)} onSelect={(id) => {
         const variant = product.variants.find((row) => row.id === id)
         if (variant) setSelectedValues(variant.option_values)
@@ -137,11 +130,53 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
   )
 }
 
-function ProductTextToggle({ title, open, onClick }: { title: string; open: boolean; onClick: () => void }) {
+type ProductTextPanel = 'description' | 'terms'
+
+function ProductTextTooltip({ id, title, content, open, onOpenChange, align = 'left' }: {
+  id: ProductTextPanel
+  title: string
+  content: string
+  open: boolean
+  onOpenChange: (panel: ProductTextPanel | null) => void
+  align?: 'left' | 'right'
+}) {
+  const holdTimer = useRef<number | null>(null)
+  const held = useRef(false)
+  const lastPointerType = useRef<string | null>(null)
+  const tooltipId = `shop-product-${id}-tooltip`
+
+  function startPress(event: PointerEvent<HTMLButtonElement>) {
+    lastPointerType.current = event.pointerType
+    if (event.pointerType !== 'touch') return
+    held.current = false
+    holdTimer.current = window.setTimeout(() => {
+      held.current = true
+      onOpenChange(id)
+    }, 450)
+  }
+
+  function clearPress() {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+    holdTimer.current = null
+  }
+
   return (
-    <button type="button" title={open ? `Tutup ${title}` : `Buka ${title}`} aria-expanded={open} onClick={onClick} className={`flex min-h-9 min-w-0 items-center rounded-greenroom-control border px-2.5 py-1.5 text-left text-xs font-bold ${open ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink' : 'border-greenroom-border bg-white text-greenroom-ink'}`}>
-      <span className="truncate">{title}</span>
-    </button>
+    <div className="relative min-w-0" onPointerEnter={(event) => { if (event.pointerType === 'mouse') onOpenChange(id) }} onPointerLeave={(event) => { if (event.pointerType === 'mouse') onOpenChange(null) }}>
+      <button type="button" aria-expanded={open} aria-controls={open ? tooltipId : undefined} aria-describedby={open ? tooltipId : undefined}
+        onPointerDown={startPress} onPointerUp={clearPress} onPointerCancel={clearPress}
+        onClick={() => {
+          if (held.current) { held.current = false; return }
+          if (lastPointerType.current === 'touch') onOpenChange(open ? null : id)
+        }}
+        onFocus={() => onOpenChange(id)} onBlur={() => onOpenChange(null)}
+        className={`flex min-h-9 w-full min-w-0 items-center rounded-greenroom-control border px-2.5 py-1.5 text-left text-xs font-bold ${open ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink' : 'border-greenroom-border bg-white text-greenroom-ink'}`}>
+        <span className="truncate">{title}</span>
+      </button>
+      {open && <div id={tooltipId} role="tooltip" className={`absolute top-full z-30 mt-2 max-h-[55vh] w-[min(90vw,22rem)] overflow-y-auto rounded-greenroom-card border border-greenroom-border bg-white p-3 text-left shadow-xl ${align === 'right' ? 'right-0' : 'left-0'}`}>
+        <p className="mb-1.5 text-xs font-bold text-greenroom-ink">{title}</p>
+        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-greenroom-muted">{content}</p>
+      </div>}
+    </div>
   )
 }
 
