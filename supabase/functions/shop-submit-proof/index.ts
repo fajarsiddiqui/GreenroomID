@@ -75,10 +75,9 @@ Deno.serve(async (request) => {
         : recorded.error.message === 'invalid_method' ? 'invalid_method' : 'invalid_status'
     return json({ error: code }, 409, cors)
   }
-  if (recorded.data?.state === 'reused' || recorded.data?.state === 'attempt_limit' || recorded.data?.state === 'duplicate_same_order') {
+  if (recorded.data?.state === 'attempt_limit') {
     await db.storage.from('proofs').remove([path])
-    if (recorded.data.state === 'attempt_limit') return json({ error: 'attempt_limit' }, 409, cors)
-    return json({ ok: true, duplicate: true, reused: recorded.data.state === 'reused', receipt_status: recorded.data.receipt_status ?? 'processing', assessment_id: recorded.data.assessment_id }, 200, cors)
+    return json({ error: 'attempt_limit' }, 409, cors)
   }
-  return json({ ok: true, assessment_id: recorded.data?.assessment_id, duplicate: false }, 200, cors)
+  return json({ ok: true, assessment_id: recorded.data?.assessment_id }, 200, cors)
 })

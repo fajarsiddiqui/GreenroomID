@@ -96,11 +96,6 @@ function ShopProofPage() {
         throw new Error(messages[result.error] ?? 'Gagal mengunggah bukti pembayaran. Coba lagi.')
       }
       proofSubmitted = true
-      if (result.duplicate) {
-        setError(result.reused ? 'Bukti ini sudah pernah digunakan untuk pesanan lain. Hubungi admin.' : 'Foto ini sudah pernah dikirim dan tidak akan dianalisis atau ditagih ulang.')
-        setNeedsAdmin(true)
-        return
-      }
       if (result.legacy) { navigate(`/shop/order/${kode}`, { replace: true }); return }
       if (typeof result.assessment_id !== 'string') throw new Error('Unggahan tercatat tetapi analisis perlu ditinjau admin.')
       setAnalysisStep('Mengirim bukti ke AI…')
