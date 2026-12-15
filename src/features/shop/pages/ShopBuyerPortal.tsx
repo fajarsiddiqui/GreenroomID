@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { QueryClientProvider } from '@tanstack/react-query'
 import type { FormEvent } from 'react'
 import { reportOtpCopy } from '../lib/reportOtpCopy'
+import { buildWhatsAppLink, shopContactQueryClient, useShopContact } from '../lib/shopContact'
 
 type OrderRow = { id: string; order_code: string; created_at: string; price: number; status: string; receipt_status: string; money_status: string; access_status: string; access_expires_at: string | null; product: { name: string } | null; variant: { option_values: string[] | null } | null }
 type Opened = { order_code: string; email: string; password: string; has_totp: boolean; product: { name: string; terms: string | null } | null; access_expires_at: string | null }
@@ -19,14 +21,16 @@ async function call<T>(name: string, body: Record<string, unknown>): Promise<T> 
   return result as T
 }
 
-export default function ShopBuyerPortal({ accessLink = false }: { accessLink?: boolean }) {
+function ShopBuyerPortalPage({ accessLink = false }: { accessLink?: boolean }) {
   const { orderId } = useParams(); const navigate = useNavigate()
+  const whatsapp = useShopContact()
   const [phone, setPhone] = useState(''); const [password, setPassword] = useState(''); const [session, setSession] = useState(() => sessionStorage.getItem('gr_buyer_session') ?? '')
   const [accessToken, setAccessToken] = useState('')
   const [orders, setOrders] = useState<OrderRow[]>([]); const [opened, setOpened] = useState<Opened | null>(null)
   const [otp, setOtp] = useState(''); const [otpEnd, setOtpEnd] = useState(0); const [clock, setClock] = useState(Date.now()); const [otpBusy, setOtpBusy] = useState(false)
   const [loading, setLoading] = useState(false); const [error, setError] = useState('')
   const [copied, setCopied] = useState('')
+  const contactUrl = opened ? buildWhatsAppLink(whatsapp, `Halo Admin, saya membutuhkan bantuan untuk pesanan ${opened.order_code}.`) : null
 
   async function loadOrders(activeSession: string) {
     setLoading(true); setError('')
@@ -103,7 +107,19 @@ export default function ShopBuyerPortal({ accessLink = false }: { accessLink?: b
       {([['Email', opened.email], ['Password', opened.password]] as const).map(([label, value]) => <div key={label}><p className="mb-2 text-sm font-bold text-greenroom-muted">{label}</p><div className="flex flex-wrap items-center gap-2 rounded-xl bg-greenroom-bg p-3"><strong className="min-w-0 flex-1 break-all">{value}</strong><button className={button} onClick={() => void copy(value, label)}>{copied === label ? 'Tersalin ✓' : 'Salin'}</button></div></div>)}
       <div><h3 className="font-bold">Ketentuan produk</h3><p className="mt-2 whitespace-pre-wrap text-sm text-greenroom-muted">{opened.product?.terms || 'Ketentuan belum tersedia.'}</p></div>
       {opened.has_totp && <div className="space-y-3 rounded-xl bg-greenroom-bg p-4"><h3 className="font-bold">Kode authenticator</h3>{!otp || clock >= otpEnd ? <button className={primary} disabled={otpBusy} onClick={() => void takeOtp()}>{otpBusy ? 'Menyiapkan kode…' : 'Ambil Kode'}</button> : <><p className="text-3xl font-extrabold tracking-widest tabular-nums">{otp.slice(0,3)} {otp.slice(3)}</p><p className="text-sm text-greenroom-muted">{Math.max(0, Math.ceil((otpEnd - clock) / 1000))} detik tersisa</p><button className={button} onClick={copyOtp}>{copied === 'otp' ? 'Tersalin ✓' : 'Salin kode'}</button></>}</div>}
-      {!accessLink && <Link className={button} to="/shop/akun">Kembali ke daftar pembelian</Link>}
+      <section className="space-y-3 rounded-2xl border border-greenroom-border bg-greenroom-tint p-4 sm:p-5">
+        <div><h3 className="font-extrabold">Butuh bantuan atau ingin melihat akun Anda lagi?</h3><p className="mt-1 text-sm text-greenroom-muted">Hubungi admin atau buka daftar pembelian Anda kapan saja.</p></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {contactUrl
+            ? <a className={`${primary} w-full`} href={contactUrl} target="_blank" rel="noreferrer">Hubungi Admin</a>
+            : <button className={`${primary} w-full`} type="button" disabled title="Kontak admin belum tersedia">Hubungi Admin</button>}
+          <Link className={`${primary} w-full`} to="/shop/akun">Lihat Akun Anda</Link>
+        </div>
+      </section>
     </section>}
   </div></main>
+}
+
+export default function ShopBuyerPortal(props: { accessLink?: boolean }) {
+  return <QueryClientProvider client={shopContactQueryClient}><ShopBuyerPortalPage {...props} /></QueryClientProvider>
 }
