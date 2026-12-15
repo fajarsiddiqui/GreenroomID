@@ -55,7 +55,7 @@ async function analyzeAssessment(db: any, assessmentId: string, proofPath: strin
   try {
     const { data: file, error: fileError } = await db.storage.from('proofs').download(proofPath)
     if (fileError || !file) throw new Error('proof_unavailable')
-    const maxPrice = { prompt: 0.002, completion: 0.012 }
+    const maxPrice = { prompt: 0.002, completion: 0.04 }
 
     const bytes = new Uint8Array(await file.arrayBuffer())
     const contentType = file.type || 'image/jpeg'
