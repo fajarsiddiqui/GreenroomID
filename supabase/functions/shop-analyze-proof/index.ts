@@ -1,7 +1,6 @@
 import { corsHeaders, getServiceClient, hashToken, json } from '../_shared/buyerCrypto.ts'
 declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void }
 const uuid = /^[0-9a-f-]{36}$/i
-const maxPrice = { prompt: 0.1, completion: 0.1 }
 const schema = { type: 'object', additionalProperties: false, required: ['merchant_name','payment_amount_idr','fee_amount_idr','tip_amount_idr','transaction_date','transaction_time','timezone','transaction_status','reference_type','reference_number','readability'], properties: {
   merchant_name: { type: ['string','null'] }, payment_amount_idr: { type: ['integer','null'] }, fee_amount_idr: { type: ['integer','null'] }, tip_amount_idr: { type: ['integer','null'] },
   transaction_date: { type: ['string','null'] }, transaction_time: { type: ['string','null'] }, timezone: { type: ['string','null'] }, transaction_status: { type: ['string','null'], enum: ['success','pending','failed','unknown',null] },
@@ -88,7 +87,7 @@ async function analyzeAssessment(db: any, assessmentId: string, proofPath: strin
     const response = await fetch('https://api.martllm.com/v1/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(45000), headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: modelId, temperature: 0, max_tokens: 500, response_format: { type: 'json_schema', json_schema: { name: 'qris_receipt', strict: true, schema } },
-        provider: { sort: 'price', max_price: maxPrice, allow_fallbacks: false }, store: false,
+        provider: { sort: 'price', allow_fallbacks: false }, store: false,
         messages: [{ role: 'system', content: 'Baca bukti transaksi QRIS. Hanya ekstrak hal yang terlihat jelas. Merchant adalah penerima/merchant, bukan nama aplikasi pembayaran atau pengakuisisi. Ambil nominal pembayaran pokok; pisahkan biaya admin dan tip. Jangan menebak. Tanggal keluaran ISO YYYY-MM-DD, waktu 24 jam HH:mm:ss. Status success hanya bila bukti menyatakan berhasil. Isi yang tidak terbaca dengan null dan readability sesuai keadaan.' },
           { role: 'user', content: [{ type: 'text', text: 'Ekstrak rincian transaksi dari satu bukti ini.' }, { type: 'image_url', image_url: { url: `data:${contentType};base64,${base64(bytes)}` } }] }] }),
     })
