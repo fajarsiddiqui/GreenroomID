@@ -23,11 +23,19 @@ function ShopProofPage() {
   const [info, setInfo] = useState<OrderInfo | null>(null)
   const [method, setMethod] = useState<PaymentMethod | null>(null)
   const [file, setFile] = useState<File | null>(null)
+  const [previewUrl, setPreviewUrl] = useState('')
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [analysisStep, setAnalysisStep] = useState('')
   const [needsAdmin, setNeedsAdmin] = useState(false)
+
+  useEffect(() => {
+    if (!file) { setPreviewUrl(''); return }
+    const objectUrl = URL.createObjectURL(file)
+    setPreviewUrl(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [file])
 
   useEffect(() => {
     let active = true
@@ -120,24 +128,24 @@ function ShopProofPage() {
 
   if (!order) return <main className="min-h-screen bg-greenroom-bg p-5 font-greenroom-sans text-greenroom-ink"><section className={card}><h1 className="text-2xl font-extrabold">Akses pesanan tidak ditemukan</h1><p className="my-4">Buka pesanan dari browser yang digunakan saat membeli.</p><Link className={secondary} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link></section></main>
   if (info?.status === 'waiting_verification' || info?.status === 'verified') return <Navigate to={`/shop/order/${kode}`} replace />
-  return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><section className={`${card} space-y-5`}>
+  return <main className="min-h-screen bg-greenroom-bg px-4 py-6 font-greenroom-sans text-greenroom-ink sm:py-8"><section className={`${card} space-y-4 p-4 sm:p-5`}>
     <header><p className="text-sm font-semibold text-greenroom-muted">Pesanan {kode}</p><h1 className="mt-1 text-2xl font-extrabold">Unggah bukti pembayaran</h1></header>
     {loading && <p role="status">Memuat pesanan…</p>}
     {info?.status === 'draft' && <>
-      <p>Pastikan nominal transfer sama dengan jumlah pesanan.</p>
-      <p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(info.price)}</p>
-      {method?.qris_image_path ? <img className="mx-auto max-h-[380px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(method.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum tersedia. Hubungi admin.</p>}
-      <label className={`${secondary} w-full cursor-pointer`}>{file ? 'Ganti bukti pembayaran' : 'Pilih bukti pembayaran'}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = '' }} /></label>
-      {file && <p className="break-all text-sm text-greenroom-muted">File dipilih: {file.name}</p>}
-      <p className="text-sm text-greenroom-muted">Format JPG, PNG, atau WebP. Maksimal 5 MB.</p>
-      {info.expires_at && <p className="text-sm text-greenroom-muted">Batas pembayaran: {new Date(info.expires_at).toLocaleString('id-ID')}</p>}
-      <button className={`${primary} w-full`} type="button" disabled={!file || !method || busy} onClick={() => void upload()}>{busy ? 'Memproses…' : 'Kirim bukti pembayaran'}</button>
+      <p className="text-xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(info.price)}</p>
+      <label className="flex min-h-14 w-full cursor-pointer items-center justify-center rounded-greenroom-control border border-red-700 bg-red-600 px-5 py-3 text-base font-extrabold text-white shadow-sm transition hover:bg-red-700 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-red-700">
+        {file ? 'Pilih file lain' : 'Pilih file'}
+        <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = '' }} />
+      </label>
+      {previewUrl && <img className="mx-auto block h-auto max-h-[55vh] max-w-full w-auto rounded-greenroom-control border border-greenroom-border bg-greenroom-bg object-contain" src={previewUrl} alt="Pratinjau bukti pembayaran yang dipilih" />}
+      {info.expires_at && <p className="text-xs text-greenroom-muted">Batas pembayaran: {new Date(info.expires_at).toLocaleString('id-ID')}</p>}
+      <button className={`${primary} w-full`} type="button" disabled={!file || !method || busy} onClick={() => void upload()}>{busy ? 'Mengirim bukti…' : 'Kirim bukti pembayaran'}</button>
     </>}
     {info && info.status !== 'draft' && <><p>Pesanan berstatus {info.status}. Kembali ke halaman pesanan untuk melihat langkah berikutnya.</p><Link className={secondary} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link></>}
     {busy && <div role="status" className="rounded-xl border border-greenroom-border bg-greenroom-bg p-4 font-semibold">{analysisStep || 'Mengunggah bukti pembayaran…'}</div>}
     {error && <p role="alert" className="text-greenroom-danger">{error}</p>}
     {needsAdmin && (contactUrl ? <a className={`${secondary} w-full`} href={contactUrl} target="_blank" rel="noreferrer">Hubungi Admin</a> : <p className="text-sm text-greenroom-muted">Kontak admin belum diatur. Silakan hubungi admin melalui kanal yang tersedia.</p>)}
-    <Link className={`${secondary} w-full`} to={`/shop/order/${kode}`}>Kembali ke QRIS</Link>
+    <Link className={`${secondary} w-full`} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link>
   </section></main>
 }
 
