@@ -25,8 +25,8 @@ type CreatedOrder = {
 type FieldErrors = Partial<Record<'name' | 'phone' | 'password' | 'device' | 'city', string>>
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const inputClass = 'mt-2 min-h-11 w-full rounded-greenroom-control border border-greenroom-input-border bg-greenroom-bg px-3 py-3 text-greenroom-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary disabled:opacity-50'
-const buttonClass = 'inline-flex min-h-11 items-center justify-center rounded-greenroom-control border border-greenroom-input-border px-5 py-3 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary'
+const inputClass = 'mt-1 min-h-10 w-full rounded-greenroom-control border border-greenroom-input-border bg-greenroom-bg px-3 py-2 text-sm text-greenroom-ink placeholder:text-greenroom-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary disabled:opacity-50'
+const buttonClass = 'inline-flex min-h-10 items-center justify-center rounded-greenroom-control border border-greenroom-input-border px-4 py-2 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary'
 
 async function fetchVariant(id: string): Promise<Variant | null> {
   const { data, error } = await getShopSupabase()
@@ -148,7 +148,7 @@ function BuyerForm() {
   const fieldsDisabled = isSubmitting || noStock || createdOrder !== null
 
   return (
-    <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink">
+    <main className="min-h-screen bg-greenroom-bg px-4 py-6 font-greenroom-sans text-greenroom-ink sm:py-8">
       <div className="mx-auto max-w-2xl">
         {variantQuery.isPending && <p role="status">Memuat varian…</p>}
         {variantQuery.isError && (
@@ -159,57 +159,57 @@ function BuyerForm() {
         )}
         {variant && (
           <>
-            <section aria-label="Ringkasan pilihan" className="mb-5 rounded-greenroom-card border border-greenroom-border bg-greenroom-tint p-5">
-              <h2 className="text-lg font-bold">{variant.product.name}</h2>
-              <p className="mt-1 text-greenroom-muted">
+            <section aria-label="Ringkasan pilihan" className="mb-3 rounded-greenroom-card border border-greenroom-border bg-greenroom-tint p-3 sm:p-4">
+              <h2 className="text-base font-bold">{variant.product.name}</h2>
+              <p className="mt-0.5 text-sm text-greenroom-muted">
                 {variant.option_values.length ? variant.option_values.join(' · ') : 'Produk utama'}
               </p>
-              <p className="mt-2 text-xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(variant.price)}</p>
+              <p className="mt-1 text-lg font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(variant.price)}</p>
             </section>
-            <section className="rounded-greenroom-card border border-greenroom-border p-5 sm:p-8">
-              <h1 className="text-2xl font-extrabold">Identitas pembeli</h1>
-              <p className="mt-2 mb-6 text-sm leading-relaxed text-greenroom-muted">Isi identitas sebelum melanjutkan ke pembayaran.</p>
-              <form noValidate onSubmit={handleSubmit} className="space-y-5" aria-busy={isSubmitting}>
+            <section className="rounded-greenroom-card border border-greenroom-border p-4 sm:p-5">
+              <h1 className="text-xl font-extrabold">Identitas pembeli</h1>
+              <form noValidate onSubmit={handleSubmit} className="mt-3 space-y-3" aria-busy={isSubmitting}>
                 <div>
-                  <label htmlFor="shop-buyer-name" className="text-sm font-bold">Nama panggilan / inisial</label>
+                  <label htmlFor="shop-buyer-name" className="text-xs font-bold sm:text-sm">Nama panggilan / inisial</label>
                   <input id="shop-buyer-name" type="text" autoComplete="nickname" required maxLength={100}
-                    className={inputClass} value={name} disabled={fieldsDisabled}
+                    className={inputClass} value={name} disabled={fieldsDisabled} placeholder="Contoh: Andi atau AN"
                     aria-invalid={!!errors.name} aria-describedby={errors.name ? 'shop-name-error' : undefined}
                     onChange={(event) => setName(event.target.value)} />
                   {errors.name && <p id="shop-name-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.name}</p>}
                 </div>
                 <div>
-                  <label htmlFor="shop-buyer-phone" className="text-sm font-bold">Nomor HP / WhatsApp</label>
+                  <label htmlFor="shop-buyer-phone" className="text-xs font-bold sm:text-sm">Nomor HP / WhatsApp</label>
                   <input id="shop-buyer-phone" type="text" inputMode="tel" autoComplete="tel" required maxLength={100}
-                    className={inputClass} value={phone} disabled={fieldsDisabled}
-                    aria-invalid={!!errors.phone} aria-describedby={`shop-phone-hint${errors.phone ? ' shop-phone-error' : ''}`}
+                    className={inputClass} value={phone} disabled={fieldsDisabled} placeholder="Contoh: 081234567890"
+                    aria-invalid={!!errors.phone} aria-describedby={errors.phone ? 'shop-phone-error' : undefined}
                     onChange={(event) => setPhone(event.target.value)} />
-                  <p id="shop-phone-hint" className="mt-2 text-sm text-greenroom-muted">Wajib diisi untuk membuka kembali pembelian Anda. Format nomor tidak dibatasi.</p>
                   {errors.phone && <p id="shop-phone-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.phone}</p>}
                 </div>
                 <div>
-                  <label htmlFor="shop-buyer-password" className="text-sm font-bold">Password Akun Anda</label>
+                  <label htmlFor="shop-buyer-password" className="text-xs font-bold sm:text-sm">Password Akun Anda</label>
                   <input id="shop-buyer-password" type="password" autoComplete="new-password" required minLength={8} maxLength={200}
                     className={inputClass} value={password} disabled={fieldsDisabled} aria-invalid={!!errors.password}
+                    placeholder="Buat password, minimal 8 karakter"
+                    aria-describedby={errors.password ? 'shop-password-error' : undefined}
                     onChange={(event) => setPassword(event.target.value)} />
-                  <p className="mt-2 text-sm text-greenroom-muted">Buat password untuk melihat akun Anda kembali ketika terlogout.</p>
-                  {errors.password && <p role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.password}</p>}
+                  {errors.password && <p id="shop-password-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.password}</p>}
                 </div>
                 <div>
-                  <label htmlFor="shop-buyer-city" className="text-sm font-bold">Kota / Kabupaten</label>
+                  <label htmlFor="shop-buyer-city" className="text-xs font-bold sm:text-sm">Kota / Kabupaten</label>
                   <input id="shop-buyer-city" type="text" required maxLength={100} autoComplete="address-level2"
                     className={inputClass} value={city} disabled={fieldsDisabled} aria-invalid={!!errors.city}
+                    placeholder="Contoh: Brebes"
                     aria-describedby={errors.city ? 'shop-city-error' : undefined} onChange={(event) => setCity(event.target.value)} />
                   {errors.city && <p id="shop-city-error" role="alert" className="mt-2 text-sm text-greenroom-danger">{errors.city}</p>}
                 </div>
-                <div role="group" aria-label="Perangkat"><p className="text-sm font-bold">Perangkat</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">{(['Komputer/Desktop', 'HP'] as const).map((option) => <button key={option} type="button" aria-pressed={deviceType === option}
-                    disabled={fieldsDisabled} className={`min-h-16 rounded-greenroom-control border p-3 text-left font-bold disabled:opacity-50 ${deviceType === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
+                <div role="group" aria-label="Perangkat"><p className="text-xs font-bold sm:text-sm">Perangkat</p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2">{(['Komputer/Desktop', 'HP'] as const).map((option) => <button key={option} type="button" aria-pressed={deviceType === option}
+                    disabled={fieldsDisabled} className={`min-h-10 rounded-greenroom-control border px-3 py-2 text-left text-sm font-bold disabled:opacity-50 ${deviceType === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
                     onClick={() => { setDeviceType(option); setDeviceOs('') }}>{option}</button>)}</div>
                 </div>
-                {deviceType && <div role="group" aria-label="Sistem perangkat"><p className="text-sm font-bold">Sistem perangkat</p>
-                  <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{(deviceType === 'HP' ? ['Android', 'iOS'] : ['Windows', 'Mac', 'Linux']).map((option) => <button key={option} type="button" aria-pressed={deviceOs === option}
-                    disabled={fieldsDisabled} className={`min-h-14 rounded-greenroom-control border p-3 text-left font-bold disabled:opacity-50 ${deviceOs === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
+                {deviceType && <div role="group" aria-label="Sistem perangkat"><p className="text-xs font-bold sm:text-sm">Sistem perangkat</p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">{(deviceType === 'HP' ? ['Android', 'iOS'] : ['Windows', 'Mac', 'Linux']).map((option) => <button key={option} type="button" aria-pressed={deviceOs === option}
+                    disabled={fieldsDisabled} className={`min-h-10 rounded-greenroom-control border px-3 py-2 text-left text-sm font-bold disabled:opacity-50 ${deviceOs === option ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-primary' : 'border-greenroom-input-border bg-white'}`}
                     onClick={() => setDeviceOs(option)}>{option}</button>)}</div>
                 </div>}
                 {errors.device && <p role="alert" className="text-sm text-greenroom-danger">{errors.device}</p>}
@@ -217,7 +217,7 @@ function BuyerForm() {
                 {submitError && <p role="alert" className="text-greenroom-danger">{submitError}</p>}
                 {rateLimited && (contactUrl ? <a href={contactUrl} target="_blank" rel="noopener noreferrer" className={`${buttonClass} bg-white`}>Hubungi Admin</a>
                   : <p className="text-sm text-greenroom-muted">Kontak admin belum tersedia</p>)}
-                <div className="flex flex-wrap gap-3 pt-2">
+                <div className="flex flex-wrap gap-2 pt-1">
                   <Link to="/shop" className={buttonClass}>Kembali ke katalog</Link>
                   <button type="submit" disabled={isSubmitting || noStock}
                     className={`${buttonClass} flex-1 border-greenroom-primary bg-greenroom-primary text-greenroom-bg hover:bg-greenroom-primary-hover disabled:cursor-not-allowed disabled:opacity-50`}>
