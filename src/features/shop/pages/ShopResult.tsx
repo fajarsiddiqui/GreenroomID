@@ -54,6 +54,8 @@ function ResultPage({ code }: { code: string }) {
   const [statusError, setStatusError] = useState('')
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(null)
   const [paymentConfirmed, setPaymentConfirmed] = useState(false)
+  const [downloadingQris, setDownloadingQris] = useState(false)
+  const [qrisDownloadError, setQrisDownloadError] = useState('')
   const [variant, setVariant] = useState<Variant | null>(null)
   const [credentials, setCredentials] = useState<Credentials | null>(null)
   const [hasTotp, setHasTotp] = useState<boolean | undefined>(order?.has_totp)
@@ -216,11 +218,38 @@ function ResultPage({ code }: { code: string }) {
   }
   const whatsapp = buildWhatsAppLink(contact, `Halo admin, saya butuh bantuan untuk pesanan ${code}`)
   const support = whatsapp ? <a className={secondary} href={whatsapp} target="_blank" rel="noreferrer">Hubungi Admin</a> : <p className="text-sm text-greenroom-muted">Kontak admin belum tersedia</p>
+  const qrisUrl = paymentMethod?.qris_image_path
+    ? getShopSupabase().storage.from('shop-images').getPublicUrl(paymentMethod.qris_image_path).data.publicUrl
+    : null
+  async function downloadQris() {
+    if (!qrisUrl || downloadingQris) return
+    setDownloadingQris(true)
+    setQrisDownloadError('')
+    try {
+      const response = await fetch(qrisUrl)
+      if (!response.ok) throw new Error('qris_download_failed')
+      const blob = await response.blob()
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const extension = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg'
+      link.href = objectUrl
+      link.download = `qris-greenroomid.${extension}`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+    } catch {
+      setQrisDownloadError('QRIS gagal diunduh. Buka gambar lalu simpan ke perangkat.')
+    } finally {
+      setDownloadingQris(false)
+    }
+  }
   if (!order) return <main className="min-h-screen bg-greenroom-bg p-5 font-greenroom-sans text-greenroom-ink"><section className={`mx-auto max-w-xl ${card}`}><h1 className="text-2xl font-bold">Akses pesanan tidak ditemukan</h1><p className="my-4">Buka kembali pesanan dari browser tempat kamu membeli.</p><Link className={secondary} to={`/shop/order/${code}`}>Kembali ke pesanan</Link></section></main>
   const parts = credentials?.variant_label_parts ?? variant
   const terms = credentials?.terms ?? variant?.product?.terms
   const expires = windowInfo?.access_expires_at ?? status?.access_expires_at
-  const receiptNeedsReview = !!status && status.receipt_status !== undefined && status.receipt_status !== 'matched' && status.access_status !== 'active'
+  const receiptNeedsReview = !!status?.receipt_status && status.receipt_status !== 'not_submitted'
+    && status.receipt_status !== 'matched' && status.access_status !== 'active'
   const reviewMessage = status?.receipt_status === 'processing'
     ? 'Bukti sedang diperiksa. Halaman ini akan diperbarui otomatis.'
     : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status transaksi pada bukti belum berhasil.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status?.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'
@@ -236,9 +265,18 @@ function ResultPage({ code }: { code: string }) {
     {!status && <p role="status">Memuat pesanan…</p>}
     {status && (status.status !== 'verified' || receiptNeedsReview) && <section className={`${card} mx-auto max-w-xl space-y-4`}>
       {status.status === 'draft' && <><h2 className="text-xl font-bold">Bayar sesuai jumlah ini</h2><p className="text-3xl font-extrabold">Rp {new Intl.NumberFormat('id-ID').format(status.price ?? 0)}</p>
-        {paymentMethod?.qris_image_path ? <img className="mx-auto max-h-[420px] w-full object-contain" src={getShopSupabase().storage.from('shop-images').getPublicUrl(paymentMethod.qris_image_path).data.publicUrl} alt="QRIS pembayaran GreenroomID" /> : <p role="alert" className="text-greenroom-danger">QRIS belum diatur admin.</p>}
+        {qrisUrl ? <div className="space-y-2">
+          <img className="mx-auto max-h-[600px] w-full object-contain" src={qrisUrl} alt="QRIS pembayaran GreenroomID" />
+          <div className="text-center"><button type="button" className={secondary} onClick={() => void downloadQris()} disabled={downloadingQris}>
+            {downloadingQris ? 'Mengunduh QRIS…' : 'Unduh gambar QRIS'}
+          </button></div>
+          {qrisDownloadError && <p role="alert" className="text-center text-sm text-greenroom-danger">{qrisDownloadError} <a className="font-bold underline" href={qrisUrl} target="_blank" rel="noreferrer">Buka QRIS</a></p>}
+        </div> : <p role="alert" className="text-greenroom-danger">QRIS belum diatur admin.</p>}
         <p>Pindai QRIS dan masukkan nominal persis seperti di atas. Setelah membayar, lanjutkan untuk mengunggah bukti pembayaran.</p>
-        <label className="flex min-h-11 items-center gap-3"><input type="checkbox" checked={paymentConfirmed} onChange={(event) => setPaymentConfirmed(event.target.checked)} />Saya sudah membayar sesuai jumlah pesanan</label>
+        <label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-greenroom-control border-2 border-greenroom-primary bg-greenroom-tint px-4 py-3 font-bold text-greenroom-ink">
+          <input className="h-6 w-6 shrink-0 rounded border-2 border-greenroom-primary accent-greenroom-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-greenroom-primary" type="checkbox" checked={paymentConfirmed} onChange={(event) => setPaymentConfirmed(event.target.checked)} />
+          <span>Saya sudah membayar sesuai jumlah pesanan</span>
+        </label>
         <Link to={`/shop/order/${code}/bukti`} aria-disabled={!paymentMethod || !paymentConfirmed}
           onClick={(event) => { if (!paymentMethod || !paymentConfirmed) event.preventDefault() }}
           className={`${primary} ${!paymentMethod || !paymentConfirmed ? 'pointer-events-none opacity-50' : ''}`}>Lanjut unggah bukti bayar</Link>
