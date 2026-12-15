@@ -139,9 +139,8 @@ function ProductCard({ product, images }: { product: Product; images: ShopImage[
 
 function ProductTextToggle({ title, open, onClick }: { title: string; open: boolean; onClick: () => void }) {
   return (
-    <button type="button" aria-expanded={open} onClick={onClick} className={`flex min-h-9 min-w-0 items-center justify-between gap-2 rounded-greenroom-control border px-2.5 py-1.5 text-left text-xs font-bold ${open ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink' : 'border-greenroom-border bg-white text-greenroom-ink'}`}>
+    <button type="button" title={open ? `Tutup ${title}` : `Buka ${title}`} aria-expanded={open} onClick={onClick} className={`flex min-h-9 min-w-0 items-center rounded-greenroom-control border px-2.5 py-1.5 text-left text-xs font-bold ${open ? 'border-greenroom-primary bg-greenroom-tint text-greenroom-ink' : 'border-greenroom-border bg-white text-greenroom-ink'}`}>
       <span className="truncate">{title}</span>
-      <span aria-hidden="true" className="shrink-0">{open ? '−' : '+'}</span>
     </button>
   )
 }
