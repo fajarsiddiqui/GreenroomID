@@ -31,6 +31,16 @@ export const HOME_CARD_CONTENT = [
     defaultLabel: 'Authenticator',
     defaultDescription: 'Akses kode autentikasi akun Anda.',
     defaultIcon: 'authenticator-icon.svg'
+  },
+  {
+    id: 'shop',
+    to: '/shop',
+    labelKey: 'menu_shop_label',
+    descriptionKey: 'menu_shop_description',
+    iconKey: 'menu_shop_icon',
+    defaultLabel: 'Shop',
+    defaultDescription: 'Lihat pilihan akun dan layanan Shop.',
+    defaultIcon: 'Icon shop.svg'
   }
 ]
 

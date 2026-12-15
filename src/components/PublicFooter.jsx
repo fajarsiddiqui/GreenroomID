@@ -4,6 +4,7 @@ const footerLinks = [
   { label: 'Beranda', to: '/' },
   { label: 'Cara Kerja', to: '/cara-kerja' },
   { label: 'Layanan', to: '/layanan' },
+  { label: 'Shop', to: '/shop' },
   { label: 'FAQ', to: '/faq' },
   { label: 'Authenticator', to: '/akses-totp' }
 ]

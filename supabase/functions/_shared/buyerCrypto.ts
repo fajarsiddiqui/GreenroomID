@@ -46,12 +46,16 @@ export function json(body: Record<string, unknown>, status: number, headers: Rec
   return new Response(JSON.stringify(body), { status, headers: { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } })
 }
 
-export async function getServiceClient() {
+export async function getServiceClient(fetchTimeoutMs = 0) {
   const { createClient } = await import('npm:@supabase/supabase-js@2')
   const url = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!url || !key) throw new Error('server_configuration_error')
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    ...(fetchTimeoutMs > 0 ? { global: { fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(input, { ...init, signal: init?.signal ?? AbortSignal.timeout(fetchTimeoutMs) }) } } : {}),
+  })
 }
 
 export async function validateBuyerSession(db: any, rawToken: string) {
