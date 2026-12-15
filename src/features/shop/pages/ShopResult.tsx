@@ -252,7 +252,7 @@ function ResultPage({ code }: { code: string }) {
     && status.receipt_status !== 'matched' && status.access_status !== 'active'
   const reviewMessage = status?.receipt_status === 'processing'
     ? 'Bukti sedang diperiksa. Halaman ini akan diperbarui otomatis.'
-    : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status transaksi pada bukti belum berhasil.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status?.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'
+    : ({ amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', amount_unreadable: 'Nominal belum dapat dibaca dari bukti.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu pada struk di luar batas pesanan; catatan ini tidak mengubah keputusan nominal.', payment_not_successful: 'Status transaksi pada bukti belum berhasil; catatan ini tidak mengubah keputusan nominal.', receipt_ambiguous: 'Rincian struk tidak dapat dibaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' } as Record<string, string>)[status?.receipt_reason ?? ''] ?? 'Bukti pembayaran perlu diperiksa admin.'
   const pageTitle = status?.receipt_status === 'processing' ? 'Membaca bukti pembayaran'
     : receiptNeedsReview ? 'Bukti perlu ditinjau admin'
       : status?.receipt_status === 'matched' && status.money_status !== 'confirmed' ? 'Bukti pembayaran cocok'

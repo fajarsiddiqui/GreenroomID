@@ -5,7 +5,7 @@ import { getShopSupabase } from '../lib/supabase'
 import { hashOrderToken, readStoredOrder } from '../lib/orderStorage'
 import { buildWhatsAppLink, shopContactQueryClient, useShopContact } from '../lib/shopContact'
 
-type OrderInfo = { status: string; receipt_status?: string; price: number; expires_at: string | null }
+type OrderInfo = { status: string; receipt_status?: string; receipt_reason?: string | null; access_status?: string; price: number; expires_at: string | null }
 type PaymentMethod = { id: string; name: string; qris_image_path: string | null }
 const card = 'mx-auto max-w-xl rounded-greenroom-card border border-greenroom-border bg-white p-5 sm:p-7'
 const button = 'inline-flex min-h-11 items-center justify-center rounded-greenroom-control border px-5 py-2 font-bold disabled:opacity-50'
@@ -73,6 +73,8 @@ function ShopProofPage() {
   async function upload() {
     if (!order || !file || !method || busy) return
     setBusy(true); setError(''); setNeedsAdmin(false)
+    setAnalysisStep('Mengunggah bukti pembayaran…')
+    let proofSubmitted = false
     try {
       const form = new FormData()
       form.set('order_id', order.order_id)
@@ -93,6 +95,7 @@ function ShopProofPage() {
         if (result.error === 'attempt_limit' || result.error === 'invalid_status') setNeedsAdmin(true)
         throw new Error(messages[result.error] ?? 'Gagal mengunggah bukti pembayaran. Coba lagi.')
       }
+      proofSubmitted = true
       if (result.duplicate) {
         setError(result.reused ? 'Bukti ini sudah pernah digunakan untuk pesanan lain. Hubungi admin.' : 'Foto ini sudah pernah dikirim dan tidak akan dianalisis atau ditagih ulang.')
         setNeedsAdmin(true)
@@ -100,34 +103,47 @@ function ShopProofPage() {
       }
       if (result.legacy) { navigate(`/shop/order/${kode}`, { replace: true }); return }
       if (typeof result.assessment_id !== 'string') throw new Error('Unggahan tercatat tetapi analisis perlu ditinjau admin.')
-      setAnalysisStep('Membaca bukti pembayaran…')
-      await new Promise((resolve) => window.setTimeout(resolve, 700))
-      setAnalysisStep('Memeriksa nominal dan waktu…')
-      let analysisResponse: Response
-      try {
-        analysisResponse = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/shop-analyze-proof`, {
-          method: 'POST', cache: 'no-store', headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ order_id: order.order_id, token: order.token, assessment_id: result.assessment_id })
-        })
-      } catch {
-        setError('Analisis gagal terhubung. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.'); setNeedsAdmin(true); return
-      }
+      setAnalysisStep('Mengirim bukti ke AI…')
+      const analysisResponse = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/shop-analyze-proof`, {
+        method: 'POST', cache: 'no-store', headers: { apikey: anon, Authorization: `Bearer ${anon}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_id: order.order_id, token: order.token, assessment_id: result.assessment_id })
+      })
       const analysis = await analysisResponse.json()
       if (!analysisResponse.ok) {
-        const detail = typeof analysis.detail_code === 'string' ? ` (${analysis.detail_code})` : ''
-        setError(`Analisis tidak tersedia${detail}. Pesanan disimpan untuk ditinjau admin; Anda tidak perlu membayar ulang.`); setNeedsAdmin(true); return
+        navigate(`/shop/order/${kode}`, { replace: true }); return
       }
-      if (analysis.receipt_status === 'processing') { navigate(`/shop/order/${kode}`, { replace: true }); return }
-      if (analysis.receipt_status === 'matched') { navigate(`/shop/akun/${order.order_id}`, { replace: true }); return }
-      const reasons: Record<string, string> = { amount_mismatch: 'Nominal pada bukti tidak sama dengan harga pesanan.', merchant_mismatch: 'Nama merchant pada bukti tidak cocok.', transaction_time_outside_window: 'Waktu transaksi berada di luar batas pembayaran.', payment_not_successful: 'Status pada bukti belum menunjukkan pembayaran berhasil.', receipt_ambiguous: 'Rincian struk tidak terbaca dengan pasti.', analysis_unavailable: 'Layanan analisis sedang tidak tersedia.' }
-      setError(`${reasons[analysis.reason] ?? 'Bukti perlu diperiksa admin.'} Anda tidak perlu membayar ulang.`); setNeedsAdmin(true)
+      let completed = analysis as OrderInfo
+      if (completed.receipt_status === 'processing') {
+        const deadline = Date.now() + 120_000
+        while (Date.now() < deadline) {
+          setAnalysisStep('AI sedang membaca bukti dan memeriksa nominal…')
+          await new Promise((resolve) => window.setTimeout(resolve, 1500))
+          const { data, error: statusError } = await getShopSupabase().rpc('get_order_status', {
+            p_order_id: order.order_id, p_token_hash: await hashOrderToken(order.token)
+          })
+          if (statusError || !data) throw new Error('status_check_failed')
+          completed = data as OrderInfo
+          if (completed.receipt_status && completed.receipt_status !== 'processing') break
+        }
+      }
+      if (completed.receipt_status === 'matched' && completed.access_status === 'active') {
+        navigate(`/shop/akun/${order.order_id}`, { replace: true }); return
+      }
+      navigate(`/shop/order/${kode}`, { replace: true })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Gagal mengunggah bukti pembayaran. Coba lagi.')
+      if (proofSubmitted) navigate(`/shop/order/${kode}`, { replace: true })
+      else setError(cause instanceof Error ? cause.message : 'Gagal mengunggah bukti pembayaran. Coba lagi.')
     } finally { setBusy(false); setAnalysisStep('') }
   }
 
   if (!order) return <main className="min-h-screen bg-greenroom-bg p-5 font-greenroom-sans text-greenroom-ink"><section className={card}><h1 className="text-2xl font-extrabold">Akses pesanan tidak ditemukan</h1><p className="my-4">Buka pesanan dari browser yang digunakan saat membeli.</p><Link className={secondary} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link></section></main>
   if (info?.status === 'waiting_verification' || info?.status === 'verified') return <Navigate to={`/shop/order/${kode}`} replace />
+  if (busy) return <main className="grid min-h-screen place-items-center bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink">
+    <section role="status" aria-live="polite" className="mx-auto flex w-full max-w-md flex-col items-center gap-5 rounded-greenroom-card border border-greenroom-border bg-white px-6 py-10 text-center shadow-sm">
+      <div aria-hidden="true" className="h-16 w-16 animate-spin rounded-full border-[6px] border-greenroom-primary border-t-transparent motion-reduce:animate-none" />
+      <div><h1 className="text-lg font-extrabold">{analysisStep || 'Mengunggah bukti pembayaran…'}</h1><p className="mt-2 text-sm text-greenroom-muted">Mohon tunggu, halaman akan lanjut setelah pemeriksaan selesai.</p></div>
+    </section>
+  </main>
   return <main className="min-h-screen bg-greenroom-bg px-4 py-6 font-greenroom-sans text-greenroom-ink sm:py-8"><section className={`${card} space-y-4 p-4 sm:p-5`}>
     <header><p className="text-sm font-semibold text-greenroom-muted">Pesanan {kode}</p><h1 className="mt-1 text-2xl font-extrabold">Unggah bukti pembayaran</h1></header>
     {loading && <p role="status">Memuat pesanan…</p>}
@@ -142,7 +158,6 @@ function ShopProofPage() {
       <button className={`${primary} w-full`} type="button" disabled={!file || !method || busy} onClick={() => void upload()}>{busy ? 'Mengirim bukti…' : 'Kirim bukti pembayaran'}</button>
     </>}
     {info && info.status !== 'draft' && <><p>Pesanan berstatus {info.status}. Kembali ke halaman pesanan untuk melihat langkah berikutnya.</p><Link className={secondary} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link></>}
-    {busy && <div role="status" className="rounded-xl border border-greenroom-border bg-greenroom-bg p-4 font-semibold">{analysisStep || 'Mengunggah bukti pembayaran…'}</div>}
     {error && <p role="alert" className="text-greenroom-danger">{error}</p>}
     {needsAdmin && (contactUrl ? <a className={`${secondary} w-full`} href={contactUrl} target="_blank" rel="noreferrer">Hubungi Admin</a> : <p className="text-sm text-greenroom-muted">Kontak admin belum diatur. Silakan hubungi admin melalui kanal yang tersedia.</p>)}
     <Link className={`${secondary} w-full`} to={`/shop/order/${kode}`}>Kembali ke pesanan</Link>

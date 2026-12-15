@@ -3,7 +3,7 @@ import { supabase } from '../../../../supabase'
 import ShopAdminShell from '../../components/ShopAdminShell'
 
 type Order = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; created_at: string; paid_at: string; status: string; proof_path: string | null; product_name: string; option_values: string[] | null; price: number; buyer_city: string; method_name: string | null }
-type ReceiptOrder = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; buyer_id: string | null; buyer_city: string; buyer_device: string; paid_at: string | null; method_name: string | null; created_at: string; status: string; receipt_status: string; money_status: string; access_status: string; access_expires_at: string | null; proof_path: string | null; extraction: Record<string, unknown> | null; receipt_reason: string | null; product_name: string | null; option_values: string[] | null; price: number; model_id: string | null; prompt_tokens: number | null; completion_tokens: number | null; billed_usd: number | null }
+type ReceiptOrder = { order_id: string; order_code: string; buyer_name: string; buyer_phone: string | null; buyer_id: string | null; buyer_city: string; buyer_device: string; paid_at: string | null; method_name: string | null; created_at: string; status: string; receipt_status: string; money_status: string; access_status: string; access_expires_at: string | null; proof_path: string | null; extraction: Record<string, unknown> | null; receipt_reason: string | null; backend_notes: string[] | null; product_name: string | null; option_values: string[] | null; price: number; model_id: string | null; prompt_tokens: number | null; completion_tokens: number | null; billed_usd: number | null }
 const button = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-input-border bg-white px-3 font-bold text-greenroom-ink disabled:opacity-50'
 const primary = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-greenroom-primary bg-greenroom-primary px-3 font-bold text-white hover:bg-greenroom-primary-hover disabled:opacity-50'
 const confirmButton = 'inline-flex min-h-10 items-center justify-center rounded-xl border border-emerald-600 bg-emerald-600 px-3 font-bold text-white hover:bg-emerald-700 disabled:opacity-50'
@@ -14,6 +14,7 @@ const receiptStatusLabels: Record<string, string> = {
 }
 const receiptReasonLabels: Record<string, string> = {
   amount_mismatch: 'Nominal pada bukti berbeda dari harga pesanan.',
+  amount_unreadable: 'AI belum bisa membaca nominal pembayaran.',
   merchant_mismatch: 'Nama merchant pada bukti tidak cocok dengan merchant Shop.',
   transaction_time_outside_window: 'Waktu pembayaran berada di luar batas waktu pesanan.',
   payment_not_successful: 'Bukti belum menunjukkan pembayaran berhasil.',
@@ -32,6 +33,33 @@ const receiptReasonLabels: Record<string, string> = {
 const moneyStatusLabels: Record<string, string> = { pending: 'Belum diperiksa', unreconciled: 'Belum dicocokkan', confirmed: 'Uang masuk dikonfirmasi', not_found: 'Belum ditemukan di mutasi' }
 const accessStatusLabels: Record<string, string> = { inactive: 'Belum aktif', pending: 'Belum aktif', active: 'Aktif', expired: 'Kedaluwarsa', revoked: 'Dicabut' }
 const readabilityLabels: Record<string, string> = { legible: 'Jelas', blurred: 'Ditandai buram', cropped: 'Ditandai terpotong', unreadable: 'Ditandai sulit dibaca', unknown: 'Tidak diketahui' }
+function aiNotes(row: ReceiptOrder) {
+  const extraction = row.extraction
+  if (!extraction) return row.receipt_status === 'processing' ? 'Menunggu hasil AI.' : 'Belum ada hasil pembacaan AI.'
+  const value = (key: string) => extraction[key] == null || extraction[key] === '' ? '—' : String(extraction[key])
+  const statusLabels: Record<string, string> = { success: 'Berhasil', failed: 'Gagal', pending: 'Menunggu', unknown: 'Tidak terbaca' }
+  const lines = [
+    `Merchant: ${value('merchant_name')}`,
+    `Nominal: ${extraction.payment_amount_idr == null ? '—' : money(Number(extraction.payment_amount_idr))}`,
+    `Biaya admin: ${extraction.fee_amount_idr == null ? '—' : money(Number(extraction.fee_amount_idr))}`,
+    `Tip: ${extraction.tip_amount_idr == null ? '—' : money(Number(extraction.tip_amount_idr))}`,
+    `Tanggal/waktu: ${value('transaction_date')} ${value('transaction_time')} ${value('timezone')}`.trim(),
+    `Status di struk: ${statusLabels[value('transaction_status')] ?? value('transaction_status')}`,
+    `Referensi: ${value('reference_type')} ${value('reference_number')}`,
+    `Keterbacaan: ${readabilityLabels[value('readability')] ?? value('readability')}`
+  ]
+  const note = value('ai_note')
+  if (note !== '—') lines.push(`Catatan AI: ${note}`)
+  return lines.join('\n')
+}
+function backendNotes(row: ReceiptOrder) {
+  if (row.backend_notes?.length) return row.backend_notes.join('\n')
+  if (row.receipt_status === 'processing') return 'Menunggu jawaban AI. Pencocokan nominal belum diputuskan.'
+  if (row.receipt_status === 'matched') return `Nominal cocok dengan harga pesanan (${money(row.price)}). Catatan merchant, tanggal, status, dan keterbacaan tidak menahan akses. Akses diaktifkan otomatis.`
+  if (row.receipt_reason) return receiptReasonLabels[row.receipt_reason] ?? `Hasil pemeriksaan: ${row.receipt_reason}`
+  if (row.receipt_status === 'needs_review') return 'Belum ada hasil nominal yang dapat dicocokkan. Menunggu pemeriksaan admin.'
+  return 'Belum ada keputusan backend.'
+}
 
 function modelLabel(modelId: string | null) {
   if (!modelId) return 'Belum ada'
@@ -200,13 +228,14 @@ export default function AdminPesanan() {
     <section className="mb-8 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-2xl font-extrabold">Buyer Shop · bukti QRIS</h2><p className="mt-1 text-sm text-greenroom-muted">Akses bukti cocok diberikan otomatis. Rekonsiliasi uang tetap dicatat terpisah.</p></div>
         <div className="flex gap-2"><select aria-label="Filter bukti" className={button} value={receiptFilter} onChange={(event) => setReceiptFilter(event.target.value)}><option value="all">Semua status</option><option value="needs_review">Perlu ditinjau</option><option value="unreconciled">Belum direkonsiliasi</option><option value="active">Akses aktif</option></select><button className={button} onClick={() => void loadReceipts()}>Muat ulang</button></div></div>
-      <div className="overflow-x-auto rounded-xl border border-greenroom-border bg-white"><table className="min-w-[1300px] w-full text-left text-sm"><thead className="bg-greenroom-bg"><tr>{['Order / tanggal','Buyer','Produk / variasi','Harga','Baca struk','Status bukti','Status uang','Akses','Aksi'].map((name) => <th key={name} className="p-3 font-bold">{name}</th>)}</tr></thead><tbody>
+      <div className="overflow-x-auto rounded-xl border border-greenroom-border bg-white"><table className="min-w-[1700px] w-full text-left text-sm"><thead className="bg-greenroom-bg"><tr>{['Order / tanggal','Buyer','Produk / variasi','Harga','Catatan AI','Catatan backend','Status bukti','Status uang','Akses','Aksi'].map((name) => <th key={name} className="p-3 font-bold">{name}</th>)}</tr></thead><tbody>
         {receiptOrders.filter((row) => receiptFilter === 'all' || (receiptFilter === 'needs_review' ? ['needs_review','mismatch'].includes(row.receipt_status) : receiptFilter === 'unreconciled' ? row.money_status === 'unreconciled' : row.access_status === 'active')).map((row) => {
-          const extracted = row.extraction ?? {}; const processing = receiptActionId === row.order_id
+          const processing = receiptActionId === row.order_id
           return <tr key={row.order_id} className="border-t border-greenroom-border align-top"><td className="p-3"><strong>{row.order_code}</strong><p className="text-xs text-greenroom-muted">{new Date(row.created_at).toLocaleString('id-ID')}</p></td>
             <td className="p-3">{row.buyer_name}<p>{row.buyer_phone || 'tidak tersedia'}</p><p className="text-xs text-greenroom-muted">{row.buyer_city} · {row.buyer_device}</p>{row.buyer_id && <div className="mt-1">{revealedBuyerPassword[row.buyer_id] ? <span>Password: {revealedBuyerPassword[row.buyer_id]}</span> : <button className="underline" disabled={processing} onClick={() => void revealBuyerPassword(row)}>Lihat password</button>}</div>}</td>
             <td className="p-3">{row.product_name ?? 'Produk'}<p>{row.option_values?.join(' / ') || 'Utama'}</p></td><td className="p-3">{money(row.price)}</td>
-            <td className="max-w-64 p-3">Nama merchant: {String(extracted.merchant_name ?? '—')}<p>Nominal: {extracted.payment_amount_idr == null ? '—' : money(Number(extracted.payment_amount_idr))}</p><p>Waktu: {String(extracted.transaction_date ?? '—')} {String(extracted.transaction_time ?? '')}</p><p>Nomor referensi: {String(extracted.reference_number ?? '—')}</p><p>Keterbacaan AI: {readabilityLabels[String(extracted.readability ?? 'unknown')] ?? 'Tidak diketahui'}</p><p>Model AI yang dipilih: {modelLabel(row.model_id)} · {row.prompt_tokens ?? 0} token masuk / {row.completion_tokens ?? 0} token keluar · Biaya: ${row.billed_usd ?? '—'}</p></td>
+            <td className="max-w-72 whitespace-pre-line p-3 text-xs leading-relaxed">{aiNotes(row)}<p className="mt-2 border-t border-greenroom-border pt-2 font-semibold">Model: {modelLabel(row.model_id)} · {row.prompt_tokens ?? 0}/{row.completion_tokens ?? 0} token · ${row.billed_usd ?? '—'}</p></td>
+            <td className="max-w-72 whitespace-pre-line p-3 text-xs leading-relaxed">{backendNotes(row)}</td>
             <td className="p-3">{receiptStatusLabels[row.receipt_status] ?? 'Status bukti perlu diperiksa'}{row.receipt_reason && <p className="text-xs text-greenroom-danger">{receiptReasonLabels[row.receipt_reason] ?? 'Analisis belum selesai. Bukti perlu diperiksa admin.'}</p>}</td><td className="p-3">{moneyStatusLabels[row.money_status] ?? 'Status uang perlu diperiksa'}</td><td className="p-3">{accessStatusLabels[row.access_status] ?? 'Status akses perlu diperiksa'}{row.access_expires_at && <p className="text-xs">s.d. {new Date(row.access_expires_at).toLocaleString('id-ID')}</p>}</td>
             <td className="p-3"><div className="flex flex-wrap gap-2">{row.proof_path && (proofUrlById[row.order_id]
               ? <a className={button} href={proofUrlById[row.order_id]} target="_blank" rel="noreferrer">Buka bukti</a>

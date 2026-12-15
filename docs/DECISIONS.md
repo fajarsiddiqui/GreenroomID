@@ -108,3 +108,6 @@ Public variation stock is calculated from the remaining quota of active checkout
 
 ## D40. Shop AI output activates buyer access
 This supersedes D34 where automatic AI matching differs. Use AI readability only as an annotation. Never require a buyer to upload again solely because AI labels an image blurred, cropped, or unreadable. If AI extracts the payment fields, compare merchant, exact amount, success status, and transaction time with the order; matching fields activate access, while missing or mismatched fields go to admin review. Keep money status unreconciled for separate merchant-history reconciliation. If analysis fails or fields are missing, do not request a replacement upload automatically.
+
+## D41. Shop receipt matching by amount
+D41 supersedes D40 for automatic receipt matching. Once AI returns an extraction, only the parsed payment amount compared with the exact order price determines automatic access. Merchant, transaction date/time, transaction status, reference, and readability remain visible as AI notes for admin and do not block access. If the amount is missing or differs from the order price, keep access pending for admin review. While analysis is running, the buyer sees a centered loading indicator with the current processing step. Admin order review shows AI extraction notes separately from the backend amount-match result.
