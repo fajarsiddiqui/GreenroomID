@@ -6,7 +6,8 @@ import AccountFilter from '../../components/AccountFilter'
 
 type OtpEntry = { id: string; order_code: string; account_email: string | null;
   buyer_name: string | null; buyer_phone: string | null; buyer_device: string | null;
-  buyer_city: string | null; taken_at: string; total_count: number }
+  buyer_city: string | null; taken_at: string; link_duration: string | null; access_started_at: string | null;
+  access_expires_at: string | null; total_count: number }
 type ReissueEntry = { id: string; account_email: string | null; buyer_name: string | null;
   buyer_phone: string | null; buyer_device: string | null; buyer_city: string | null;
   taken_at: string; total_count: number }
@@ -45,6 +46,17 @@ function Page() {
   }, enabled: activeTab === 'activity' })
   const time = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
   const formatTime = (value: string | null) => value ? `${time.format(new Date(value))} WIB` : '—'
+  const formatAccess = (entry: Pick<OtpEntry, 'link_duration' | 'access_started_at' | 'access_expires_at'>) => {
+    if (!entry.access_started_at) return entry.link_duration ? `${entry.link_duration} · Belum dimulai` : 'Belum ada durasi tersimpan'
+    const start = new Date(entry.access_started_at)
+    const end = entry.access_expires_at ? new Date(entry.access_expires_at) : null
+    const date = (value: Date) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(value)
+    const range = `${date(start)} – ${end ? date(end) : 'Tanpa batas'}`
+    if (!end) return `${entry.link_duration ?? 'Akses'} · ${range} · Tidak kedaluwarsa`
+    const remaining = end.getTime() - Date.now()
+    if (remaining <= 0) return `${entry.link_duration ?? 'Akses'} · ${range} · Kedaluwarsa`
+    return `${entry.link_duration ?? `${Math.ceil((end.getTime() - start.getTime()) / 86400000)} hari`} · ${Math.ceil(remaining / 86400000)} hari tersisa · ${range}`
+  }
   return <ShopAdminShell>
     <div className="space-y-6">
       <h1 className="text-3xl font-extrabold">Aktivitas Shop</h1>
@@ -75,10 +87,10 @@ function Page() {
           <h2 className="text-xl font-bold">Log pengambilan OTP</h2>
           {otpLogs.isPending && <p role="status">Memuat log OTP…</p>}
           {otpLogs.isError && <p role="alert" className="text-greenroom-danger">Gagal memuat log OTP. <button type="button" className={button} onClick={() => void otpLogs.refetch()}>Coba lagi</button></p>}
-          <div className="mb-3"><AccountFilter value={otpAccount} onChange={(value) => { setOtpPage(0); setOtpAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Kode', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
+          <div className="mb-3"><AccountFilter value={otpAccount} onChange={(value) => { setOtpPage(0); setOtpAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[1150px] text-left text-sm">
+            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Kode', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten', 'Masa aktif / sisa waktu'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
             <tbody>{otpLogs.data?.map((entry) => <tr key={entry.id} className="border-t border-greenroom-border"><td className="whitespace-nowrap p-4" title={entry.taken_at}>{time.format(new Date(entry.taken_at))} WIB</td>
-              <td className="p-4">{entry.order_code}</td><td className="p-4">{entry.account_email ?? '—'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td></tr>)}</tbody>
+              <td className="p-4">{entry.order_code}</td><td className="p-4">{entry.account_email ?? '—'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td><td className="min-w-64 p-4">{formatAccess(entry)}</td></tr>)}</tbody>
           </table>{otpLogs.data?.length === 0 && <p className="p-4 text-greenroom-muted">Tidak ada log OTP sesuai filter.</p>}</div>
           <div className="flex items-center gap-3"><button type="button" className={button} disabled={otpPage === 0 || otpLogs.isPending} onClick={() => setOtpPage(otpPage - 1)}>Sebelumnya</button>
             <span className="text-greenroom-muted">Halaman {otpPage + 1} · Total {otpLogs.data?.[0]?.total_count ?? 0}</span>

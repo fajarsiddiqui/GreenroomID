@@ -5,7 +5,8 @@ import AccountFilter from '../../components/AccountFilter'
 type Usage = { account_id: string; links_created: number; links_opened: number }
 type Account = { id: string; variant_id: string | null;
   email: string; priority: number; is_active: boolean;
-  created_at: string; has_password: boolean; has_totp: boolean }
+  created_at: string; has_password: boolean; has_totp: boolean; latest_link_duration: string | null;
+  access_started_at: string | null; access_expires_at: string | null }
 type Mode = 'add' | 'edit' | 'credentials' | 'reveal' | null
 type Field = 'password' | 'totp_secret'
 type DeliveryLink = { id: string; order_code: string; account_email: string | null; created_at: string;
@@ -16,6 +17,16 @@ const pageSize = 10
 const wib = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Jakarta'
 })
+const dateWib = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
+function accessWindow(start: string | null, end: string | null, duration: string | null) {
+  if (!start) return duration ? `${duration} · Belum dimulai` : 'Belum ada link aktif'
+  const range = `${dateWib.format(new Date(start))} – ${end ? dateWib.format(new Date(end)) : 'Tanpa batas'}`
+  if (!end) return `${duration ?? 'Akses'} · ${range} · Tidak kedaluwarsa`
+  const remaining = Date.parse(end) - Date.now()
+  if (remaining <= 0) return `${duration ?? 'Akses'} · ${range} · Kedaluwarsa`
+  const days = Math.ceil(remaining / 86400000)
+  return `${duration ?? `${days} hari`} · ${days} hari tersisa · ${range}`
+}
 function expiryValue(value: string) {
   return value ? new Date(value + ':00+07:00').toISOString() : null
 }
@@ -304,11 +315,12 @@ export default function AdminAkun() {
       <button type="button" className={button} onClick={() => void loadAccounts()}>Coba lagi</button>
       <small className="w-full text-greenroom-muted">{accountsError}</small></div>}
     <p className="mb-3 text-sm text-greenroom-muted">Nonaktif hanya menghentikan alokasi baru; pesanan yang sudah berjalan tidak berubah.</p>
-    <div className="mb-3"><AccountFilter value={accountFilter} onChange={(value) => { setAccountPage(0); setAccountFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[580px] text-left text-sm">
-      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Email', 'Tautan dibuat', 'Akun dibuka', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
+    <div className="mb-3"><AccountFilter value={accountFilter} onChange={(value) => { setAccountPage(0); setAccountFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[850px] text-left text-sm">
+      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Email', 'Tautan dibuat', 'Akun dibuka', 'Masa aktif / sisa waktu', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
       <tbody>{accounts.map((account) => <tr key={account.id} className="border-t border-greenroom-border align-top">
         <td className="p-4 break-all">{account.email}</td>
         <td className="p-4">{usage[account.id]?.links_created ?? '—'}</td><td className="p-4">{usage[account.id]?.links_opened ?? '—'}</td>
+        <td className="min-w-56 p-4">{accessWindow(account.access_started_at, account.access_expires_at, account.latest_link_duration)}</td>
         <td className="p-4"><div className="space-y-1"><p className="font-bold">{account.is_active ? 'Akun aktif' : 'Akun nonaktif'}</p>
           <p>Sandi: {account.has_password ? 'Tersedia' : 'Tidak tersedia'}</p><p>2FA: {account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</p></div></td>
         <td className="p-4"><button type="button" aria-haspopup="dialog" aria-expanded={actionAccount?.id === account.id} className={button} onClick={() => setActionAccount((current) => current?.id === account.id ? null : account)}>Aksi</button></td>
