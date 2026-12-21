@@ -47,7 +47,7 @@ function DeliveryPage() {
   const [token] = useState(() => window.location.hash.slice(1))
   const claimKey = `shop-delivery-claim:${id}`
   const [claim, setClaim] = useState(() => window.sessionStorage.getItem(`shop-delivery-claim:${id}`) ?? '')
-  const [state, setState] = useState<'loading' | 'ready' | 'bound' | 'unavailable'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | 'bound' | 'expired' | 'unavailable'>('loading')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [deviceType, setDeviceType] = useState<'' | 'Komputer/Desktop' | 'HP'>('')
@@ -77,7 +77,7 @@ function DeliveryPage() {
       p_order_id: id, p_token_hash: hash
     })).then(({ data, error: statusError }) => {
       if (!active) return
-      setState(statusError ? 'unavailable' : data?.state === 'ready' ? 'ready' : data?.state === 'bound' && claim ? 'bound' : 'unavailable')
+      setState(statusError ? 'unavailable' : data?.state === 'expired' ? 'expired' : data?.state === 'ready' ? 'ready' : data?.state === 'bound' && claim ? 'bound' : 'unavailable')
     }).catch(() => { if (active) setState('unavailable') })
     return () => { active = false }
   }, [id, token, claim])
@@ -105,7 +105,7 @@ function DeliveryPage() {
       if (data?.state === 'bound' && typeof data.claim === 'string') {
         window.sessionStorage.setItem(claimKey, data.claim)
         setClaim(data.claim); setState('bound')
-      } else setState('unavailable')
+      } else setState(data?.state === 'expired' ? 'expired' : 'unavailable')
     } catch { setError('Gagal menyimpan identitas. Coba lagi.') }
     finally { inFlight.current = false; setBusy(false) }
   }
@@ -119,7 +119,8 @@ function DeliveryPage() {
       window.sessionStorage.removeItem(claimKey)
       window.history.replaceState(null, '', window.location.pathname)
     } catch (cause) {
-      if (cause instanceof Error && ['already_viewed', 'unavailable', 'unauthorized'].includes(cause.message)) setState('unavailable')
+      if (cause instanceof Error && cause.message === 'access_expired') setState('expired')
+      else if (cause instanceof Error && ['already_viewed', 'unavailable', 'unauthorized'].includes(cause.message)) setState('unavailable')
       else setError('Gagal membuka akun. Coba lagi.')
     } finally { inFlight.current = false; setBusy(false) }
   }
@@ -138,7 +139,8 @@ function DeliveryPage() {
       setServerOffset(result.server_now_ms - Date.now())
       setWaitStart(0); setNow(Date.now())
     } catch (cause) {
-      setError(cause instanceof Error && ['totp_expired', 'totp_already_issued'].includes(cause.message)
+      if (cause instanceof Error && cause.message === 'access_expired') setState('expired')
+      else setError(cause instanceof Error && ['totp_expired', 'totp_already_issued'].includes(cause.message)
         ? 'Kode sudah kedaluwarsa dan tidak dapat diambil ulang. Hubungi admin.' : 'Gagal mengambil kode. Coba lagi.')
       setWaitStart(0)
     } finally { inFlight.current = false; setBusy(false) }
@@ -168,6 +170,9 @@ function DeliveryPage() {
   }
   if (state === 'unavailable') return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans"><section className={card}>
     <h1 className="text-2xl font-bold">Tautan tidak tersedia</h1><p>Tautan sudah digunakan, dibatalkan, kedaluwarsa, atau tidak valid. Hubungi admin bila perlu bantuan.</p>
+  </section></main>
+  if (state === 'expired') return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans"><section className={card}>
+    <h1 className="text-2xl font-bold">Tautan kedaluwarsa</h1><p>Masa aktif tautan untuk membuka akun ini sudah berakhir. Hubungi admin bila perlu bantuan.</p>
   </section></main>
   if (step === 'rating') return <main className="min-h-screen bg-greenroom-bg px-5 py-10 font-greenroom-sans text-greenroom-ink"><section className={card}>
     <h1 className="text-2xl font-extrabold">Bagaimana pengalamanmu?</h1>

@@ -43,10 +43,13 @@ Deno.serve(async (request) => {
     const db = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } })
     const hash = await hashToken(body.token)
     const { data: order, error } = await db.from('shop_orders')
-      .select('id,order_code,token_hash,status,account_id,variant_id,credentials_viewed_at,delivery_link,delivery_bound_at,delivery_claim_hash,delivery_cancelled_at,expires_at').eq('id', body.order_id).maybeSingle()
+      .select('id,order_code,token_hash,status,account_id,variant_id,credentials_viewed_at,delivery_link,delivery_bound_at,delivery_claim_hash,delivery_cancelled_at,expires_at,access_expires_at').eq('id', body.order_id).maybeSingle()
     if (error) return json({ error: 'reveal_failed' }, 500, cors)
     if (!order || order.token_hash !== hash) return json({ error: 'unauthorized' }, 401, cors)
     if (order.status !== 'verified') return json({ error: 'not_verified' }, 409, cors)
+    if (order.delivery_link && order.access_expires_at && Date.parse(order.access_expires_at) <= Date.now()) {
+      return json({ error: 'access_expired' }, 410, cors)
+    }
     if (order.delivery_link && (!order.delivery_bound_at || order.delivery_cancelled_at)) return json({ error: 'unavailable' }, 410, cors)
     if (order.delivery_link && (typeof body.delivery_claim !== 'string' || !tokenPattern.test(body.delivery_claim) ||
       order.delivery_claim_hash !== await hashToken(body.delivery_claim))) return json({ error: 'unauthorized' }, 401, cors)
@@ -77,14 +80,18 @@ Deno.serve(async (request) => {
         delivery_grant_hash: grantHash, delivery_grant_expires_at: null
       } : {}) }).eq('id', order.id)
       .eq('token_hash', hash).eq('status', 'verified').not('account_id', 'is', null).is('credentials_viewed_at', null)
+      .or(`access_expires_at.is.null,access_expires_at.gt.${new Date().toISOString()}`)
       .select('account_id,variant_id').maybeSingle()
     if (claimError) return json({ error: 'reveal_failed' }, 500, cors)
     if (!claimed) {
       const { data: current, error: lookupError } = await db.from('shop_orders')
-        .select('token_hash,status,credentials_viewed_at').eq('id', order.id).maybeSingle()
+        .select('token_hash,status,credentials_viewed_at,access_expires_at').eq('id', order.id).maybeSingle()
       if (lookupError) return json({ error: 'reveal_failed' }, 500, cors)
       if (!current || current.token_hash !== hash) return json({ error: 'unauthorized' }, 401, cors)
       if (current.status !== 'verified') return json({ error: 'not_verified' }, 409, cors)
+      if (order.delivery_link && current.access_expires_at && Date.parse(current.access_expires_at) <= Date.now()) {
+        return json({ error: 'access_expired' }, 410, cors)
+      }
       return json({ error: 'already_viewed', has_totp: hasTotp }, 410, cors)
     }
     // A claimed view must still be delivered if audit transport fails.

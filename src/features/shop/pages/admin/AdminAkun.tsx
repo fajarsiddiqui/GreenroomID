@@ -18,15 +18,22 @@ const pageSize = 10
 const wib = new Intl.DateTimeFormat('id-ID', {
   dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Jakarta'
 })
-const dateWib = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' })
+const dateWib = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+function durationLabel(milliseconds: number) {
+  if (milliseconds >= 86400000) return `${Math.ceil(milliseconds / 86400000)} hari`
+  if (milliseconds >= 3600000) return `${Math.ceil(milliseconds / 3600000)} jam`
+  return `${Math.max(1, Math.ceil(milliseconds / 60000))} menit`
+}
 function accessWindow(start: string | null, end: string | null, duration: string | null) {
-  if (!start) return duration ? `${duration} · Belum dimulai` : 'Belum ada link aktif'
-  const range = `${dateWib.format(new Date(start))} – ${end ? dateWib.format(new Date(end)) : 'Tanpa batas'}`
-  if (!end) return `${duration ?? 'Akses'} · ${range} · Tidak kedaluwarsa`
+  if (!start) return end ? `Kedaluwarsa ${dateWib.format(new Date(end))} WIB` : duration ? `${duration} · Belum dimulai` : 'Belum ada link aktif'
+  const startDate = new Date(start)
+  const endDate = end ? new Date(end) : null
+  const label = endDate ? durationLabel(endDate.getTime() - startDate.getTime()) : duration ?? 'Akses'
+  const range = `${dateWib.format(startDate)} WIB – ${endDate ? `${dateWib.format(endDate)} WIB` : 'Tanpa batas'}`
+  if (!endDate) return `${label} · ${range} · Tidak kedaluwarsa`
   const remaining = Date.parse(end) - Date.now()
-  if (remaining <= 0) return `${duration ?? 'Akses'} · ${range} · Kedaluwarsa`
-  const days = Math.ceil(remaining / 86400000)
-  return `${duration ?? `${days} hari`} · ${days} hari tersisa · ${range}`
+  if (remaining <= 0) return `${label} · ${range} · Kedaluwarsa`
+  return `${label} · tersisa ${durationLabel(remaining)} · ${range}`
 }
 function expiryValue(value: string) {
   return value ? new Date(value + ':00+07:00').toISOString() : null
@@ -174,7 +181,7 @@ export default function AdminAkun() {
         p_order_id: otpOrder.id, p_expires_at: expiresAt, p_cancel: cancel
       })
       if (error) throw error
-      await loadOtp(otpOrder)
+      await Promise.all([loadOtp(otpOrder), loadAccounts(), loadLinks()])
     } catch {
       setOtpError('Gagal memperbarui tautan OTP.')
     } finally {
@@ -304,9 +311,9 @@ export default function AdminAkun() {
       <button type="button" className={button} onClick={() => void navigator.clipboard.writeText(`Tautan akun utama:\n${newLink}\n\nTautan OTP pribadi:\n${newOtpLink}`).then(() => setLinkCopied(true)).catch(() => setActionError('Gagal menyalin tautan. Salin manual dari teks di atas.'))}>{linkCopied ? 'Tersalin ✓' : 'Salin kedua tautan'}</button>
       {linkCopied && <p role="status" className="mt-2 text-sm text-greenroom-primary">Kedua tautan berhasil disalin.</p>}</div>}
     <section className="mb-8"><h2 className="mb-3 text-xl font-bold">Tautan pengambilan akun</h2>
-      <p className="mb-3 text-sm text-greenroom-muted">Pilih akun di daftar bawah, lalu tekan Buat tautan. Tautan pengambilan akun berlaku sekali. Tautan OTP pribadi bisa dipakai ulang.</p>
+      <p className="mb-3 text-sm text-greenroom-muted">Masa aktif yang diatur berlaku untuk tautan akun dan tautan OTP pribadi. Setelah kedaluwarsa, tautan akun menampilkan status kedaluwarsa.</p>
       <div className="mb-3"><AccountFilter value={linkFilter} onChange={(value) => { setLinkPage(0); setLinkFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Kode', 'Akun', 'Nama tujuan', 'Dibuat', 'Status link', 'Masa aktif / sisa waktu', 'Aksi'].map((heading) => <th key={heading} className="p-3">{heading}</th>)}</tr></thead>
-        <tbody>{deliveryLinks.map((link) => { const expired = !!link.expires_at && new Date(link.expires_at) <= new Date(); const status = link.delivery_cancelled_at ? 'Dibatalkan' : link.credentials_viewed_at ? 'Sudah dibuka' : expired ? 'Kedaluwarsa' : link.buyer_name ? 'Identitas terisi' : 'Belum dipakai'; return <tr key={link.id} className="border-t"><td className="p-3">{link.order_code}</td><td className="p-3">{link.account_email ?? 'Akun dihapus'}</td><td className="p-3">{link.recipient_name ?? '—'}</td><td className="p-3">{new Date(link.created_at).toLocaleDateString('id-ID')}</td><td className="p-3">{status}</td><td className="min-w-64 p-3">{accessWindow(link.access_started_at, link.access_expires_at, link.link_duration)}</td><td className="p-3"><button type="button" className={button} disabled={busy} onClick={() => { setOtp(null); void loadOtp(link) }}>Kelola OTP</button>{!expired && !link.delivery_cancelled_at && !link.credentials_viewed_at && <button type="button" className={button} disabled={busy} onClick={() => void cancelLink(link)}>Batalkan</button>}</td></tr> })}</tbody>
+        <tbody>{deliveryLinks.map((link) => { const expired = !!link.expires_at && new Date(link.expires_at) <= new Date(); const status = link.delivery_cancelled_at ? 'Dibatalkan' : expired ? 'Kedaluwarsa' : link.credentials_viewed_at ? 'Sudah dibuka' : link.buyer_name ? 'Identitas terisi' : 'Belum dipakai'; return <tr key={link.id} className="border-t"><td className="p-3">{link.order_code}</td><td className="p-3">{link.account_email ?? 'Akun dihapus'}</td><td className="p-3">{link.recipient_name ?? '—'}</td><td className="p-3">{new Date(link.created_at).toLocaleDateString('id-ID')}</td><td className="p-3">{status}</td><td className="min-w-64 p-3">{accessWindow(link.access_started_at, link.access_expires_at, link.link_duration)}</td><td className="p-3"><button type="button" className={button} disabled={busy} onClick={() => { setOtp(null); void loadOtp(link) }}>Kelola OTP</button>{!expired && !link.delivery_cancelled_at && !link.credentials_viewed_at && <button type="button" className={button} disabled={busy} onClick={() => void cancelLink(link)}>Batalkan</button>}</td></tr> })}</tbody>
       </table>{!deliveryLinks.length && <p className="p-4 text-greenroom-muted">Tidak ada tautan sesuai filter.</p>}</div>
       <div className="mt-3 flex items-center gap-3"><button type="button" className={button} disabled={linkPage === 0} onClick={() => setLinkPage(linkPage - 1)}>Sebelumnya</button><span>Halaman {linkPage + 1} · Total {linkTotal}</span><button type="button" className={button} disabled={(linkPage + 1) * pageSize >= linkTotal} onClick={() => setLinkPage(linkPage + 1)}>Berikutnya</button></div></section>
     {actionError && <div role="alert" className="mb-3 text-greenroom-danger">{actionError}<small className="block text-greenroom-muted">{actionErrorDetail}</small></div>}
@@ -348,8 +355,8 @@ export default function AdminAkun() {
         {otp && <>
           {otp.cancelled_at ? <p>Akses dicabut pada {wib.format(new Date(otp.cancelled_at))} WIB.</p>
             : <form className="space-y-2" onSubmit={(event) => { event.preventDefault(); void updateOtp(false) }}>
-              <label className="block font-bold">Kedaluwarsa OTP (WIB)<input className={input} type="datetime-local" value={otpExpiry} onChange={(event) => setOtpExpiry(event.target.value)} disabled={busy} /></label>
-              <p>Kosongkan untuk masa berlaku tanpa batas.</p>
+              <label className="block font-bold">Masa aktif tautan akun dan OTP (WIB)<input className={input} type="datetime-local" value={otpExpiry} onChange={(event) => setOtpExpiry(event.target.value)} disabled={busy} /></label>
+              <p>Kosongkan untuk masa berlaku tanpa batas pada kedua tautan.</p>
               <div className="flex flex-wrap gap-2">
                 <button type="submit" disabled={busy} className={primary}>Simpan masa berlaku</button>
                 <button type="button" disabled={busy} className={button} onClick={() => void updateOtp(true)}>Cabut akses</button>
@@ -366,7 +373,7 @@ export default function AdminAkun() {
         <button type="button" className={`${button} mt-4`} disabled={busy} onClick={() => setOtpOrder(null)}>Tutup</button>
       </section>
     </div>}
-    {recipientAccount && <div className="fixed inset-0 z-50 flex items-center justify-center bg-greenroom-ink/60 p-4"><form className="w-full max-w-sm rounded-greenroom-card bg-white p-5" onSubmit={(event) => { event.preventDefault(); void createLink(recipientAccount) }}><h2 className="mb-3 text-xl font-bold">Buat tautan</h2><p className="mb-4 break-all text-sm">Akun: {recipientAccount.email}</p><label className="block font-bold">Untuk …<input className={`${input} mt-2`} required maxLength={100} value={recipientName} onChange={(event) => setRecipientName(event.target.value)} autoFocus /></label><label className="mt-3 block font-bold">Kedaluwarsa OTP (WIB, opsional)<input className={input} type="datetime-local" value={newOtpExpiry} onChange={(event) => setNewOtpExpiry(event.target.value)} /></label>{actionError && <p role="alert" className="mt-2 text-greenroom-danger">{actionError}</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={() => { setRecipientAccount(null); setRecipientName(''); setActionError('') }}>Batal</button><button type="submit" className={primary} disabled={busy || !recipientName.trim()}>{busy ? 'Memproses…' : 'Buat tautan'}</button></div></form></div>}
+    {recipientAccount && <div className="fixed inset-0 z-50 flex items-center justify-center bg-greenroom-ink/60 p-4"><form className="w-full max-w-sm rounded-greenroom-card bg-white p-5" onSubmit={(event) => { event.preventDefault(); void createLink(recipientAccount) }}><h2 className="mb-3 text-xl font-bold">Buat tautan</h2><p className="mb-4 break-all text-sm">Akun: {recipientAccount.email}</p><label className="block font-bold">Untuk …<input className={`${input} mt-2`} required maxLength={100} value={recipientName} onChange={(event) => setRecipientName(event.target.value)} autoFocus /></label><label className="mt-3 block font-bold">Masa aktif tautan akun dan OTP (WIB, opsional)<input className={input} type="datetime-local" value={newOtpExpiry} onChange={(event) => setNewOtpExpiry(event.target.value)} /></label>{actionError && <p role="alert" className="mt-2 text-greenroom-danger">{actionError}</p>}<div className="mt-5 flex justify-end gap-2"><button type="button" className={button} disabled={busy} onClick={() => { setRecipientAccount(null); setRecipientName(''); setActionError('') }}>Batal</button><button type="submit" className={primary} disabled={busy || !recipientName.trim()}>{busy ? 'Memproses…' : 'Buat tautan'}</button></div></form></div>}
     {mode && <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-greenroom-ink/60 p-4"><section role="dialog" aria-modal="true" aria-label="Kelola akun" className="my-auto w-full max-w-lg rounded-greenroom-card bg-white p-6">
       <h2 className="mb-4 text-xl font-extrabold">{mode === 'add' ? 'Tambah akun' : mode === 'edit' ? 'Edit akun' : mode === 'credentials' ? 'Ganti sandi/secret' : 'Tampilkan rahasia'}</h2>
       {mode === 'reveal' ? <div className="space-y-3"><p>{field === 'password' ? 'Sandi' : 'Secret 2FA'} hanya tampil selama 30 detik.</p>

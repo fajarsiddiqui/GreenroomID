@@ -10,7 +10,7 @@ type OtpEntry = { id: string; order_code: string; account_email: string | null;
   access_expires_at: string | null; total_count: number }
 type ReissueEntry = { id: string; account_email: string | null; buyer_name: string | null;
   buyer_phone: string | null; buyer_device: string | null; buyer_city: string | null;
-  taken_at: string; total_count: number }
+  taken_at: string; access_started_at: string | null; access_expires_at: string | null; total_count: number }
 type ActivityEntry = { order_id: string; order_code: string; account_email: string | null;
   buyer_name: string | null; buyer_phone: string | null; buyer_device: string | null; buyer_city: string | null;
   opened_count: number; first_opened_at: string | null; last_opened_at: string | null;
@@ -46,16 +46,20 @@ function Page() {
   }, enabled: activeTab === 'activity' })
   const time = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
   const formatTime = (value: string | null) => value ? `${time.format(new Date(value))} WIB` : '—'
-  const formatAccess = (entry: Pick<OtpEntry, 'link_duration' | 'access_started_at' | 'access_expires_at'>) => {
-    if (!entry.access_started_at) return entry.link_duration ? `${entry.link_duration} · Belum dimulai` : 'Belum ada durasi tersimpan'
+  const formatAccess = (entry: { link_duration?: string | null; access_started_at: string | null; access_expires_at: string | null }) => {
+    const durationLabel = (milliseconds: number) => milliseconds >= 86400000
+      ? `${Math.ceil(milliseconds / 86400000)} hari`
+      : milliseconds >= 3600000 ? `${Math.ceil(milliseconds / 3600000)} jam` : `${Math.max(1, Math.ceil(milliseconds / 60000))} menit`
+    const date = (value: Date) => `${new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }).format(value)} WIB`
+    if (!entry.access_started_at) return entry.access_expires_at ? `Kedaluwarsa ${date(new Date(entry.access_expires_at))}` : entry.link_duration ? `${entry.link_duration} · Belum dimulai` : 'Belum ada durasi tersimpan'
     const start = new Date(entry.access_started_at)
     const end = entry.access_expires_at ? new Date(entry.access_expires_at) : null
-    const date = (value: Date) => new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(value)
+    const label = end ? durationLabel(end.getTime() - start.getTime()) : entry.link_duration ?? 'Akses'
     const range = `${date(start)} – ${end ? date(end) : 'Tanpa batas'}`
-    if (!end) return `${entry.link_duration ?? 'Akses'} · ${range} · Tidak kedaluwarsa`
+    if (!end) return `${label} · ${range} · Tidak kedaluwarsa`
     const remaining = end.getTime() - Date.now()
-    if (remaining <= 0) return `${entry.link_duration ?? 'Akses'} · ${range} · Kedaluwarsa`
-    return `${entry.link_duration ?? `${Math.ceil((end.getTime() - start.getTime()) / 86400000)} hari`} · ${Math.ceil(remaining / 86400000)} hari tersisa · ${range}`
+    if (remaining <= 0) return `${label} · ${range} · Kedaluwarsa`
+    return `${label} · tersisa ${durationLabel(remaining)} · ${range}`
   }
   return <ShopAdminShell>
     <div className="space-y-6">
@@ -100,10 +104,10 @@ function Page() {
           <h2 className="text-xl font-bold">Pengambilan OTP ulang</h2>
           {reissueLogs.isPending && <p role="status">Memuat log OTP ulang…</p>}
           {reissueLogs.isError && <p role="alert" className="text-greenroom-danger">Gagal memuat log OTP ulang. <button type="button" className={button} onClick={() => void reissueLogs.refetch()}>Coba lagi</button></p>}
-          <div className="mb-3"><AccountFilter value={reissueAccount} onChange={(value) => { setReissuePage(0); setReissueAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Jenis', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
+          <div className="mb-3"><AccountFilter value={reissueAccount} onChange={(value) => { setReissuePage(0); setReissueAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[1150px] text-left text-sm">
+            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Jenis', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten', 'Masa aktif akses'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
             <tbody>{reissueLogs.data?.map((entry) => <tr key={entry.id} className="border-t border-greenroom-border"><td className="whitespace-nowrap p-4" title={entry.taken_at}>{time.format(new Date(entry.taken_at))} WIB</td>
-              <td className="p-4">OTP ulang</td><td className="p-4">{entry.account_email ?? 'Akun dihapus'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td></tr>)}</tbody>
+              <td className="p-4">OTP ulang</td><td className="p-4">{entry.account_email ?? 'Akun dihapus'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td><td className="min-w-64 p-4">{formatAccess(entry)}</td></tr>)}</tbody>
           </table>{reissueLogs.data?.length === 0 && <p className="p-4 text-greenroom-muted">Tidak ada log OTP ulang sesuai filter.</p>}</div>
           <div className="flex items-center gap-3"><button type="button" className={button} disabled={reissuePage === 0 || reissueLogs.isPending} onClick={() => setReissuePage(reissuePage - 1)}>Sebelumnya</button>
             <span className="text-greenroom-muted">Halaman {reissuePage + 1} · Total {reissueLogs.data?.[0]?.total_count ?? 0}</span>

@@ -90,6 +90,8 @@ Deno.serve(async (request) => {
     let order = initial.data as Order | null
     if (!order || order.token_hash !== hash) return json({ error: 'unauthorized' }, 401, cors)
     if (order.status !== 'verified') return json({ error: 'not_verified' }, 409, cors)
+    if ((order as Order & { delivery_link?: boolean }).delivery_link && order.access_expires_at
+      && Date.parse(order.access_expires_at) <= Date.now()) return json({ error: 'access_expired' }, 410, cors)
     if ((order as Order & { delivery_link?: boolean }).delivery_link) {
       const delivery = order as Order & { delivery_grant_hash: string | null; delivery_grant_expires_at: string | null;
         credentials_viewed_at: string | null; delivery_cancelled_at: string | null }
@@ -172,6 +174,16 @@ Deno.serve(async (request) => {
     const delay = Math.max(0, start - Date.now())
     if (delay > 31000) return json({ error: 'totp_failed' }, 500, cors)
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay))
+    if ((order as Order & { delivery_link?: boolean }).delivery_link) {
+      const refreshed = await readOrder()
+      if (refreshed.error) return json({ error: 'totp_failed' }, 500, cors)
+      order = refreshed.data as Order | null
+      if (!order || order.token_hash !== hash) return json({ error: 'unauthorized' }, 401, cors)
+      if (order.status !== 'verified') return json({ error: 'not_verified' }, 409, cors)
+      if (order.access_expires_at && Date.parse(order.access_expires_at) <= Date.now()) {
+        return json({ error: 'access_expired' }, 410, cors)
+      }
+    }
     if (Date.now() < start) return json({ error: 'totp_failed' }, 500, cors)
     if (Date.now() >= end) return json({ error: 'totp_expired' }, 410, cors)
     const code = await totp(secret, start)
