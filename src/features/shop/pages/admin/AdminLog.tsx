@@ -27,12 +27,12 @@ function Page() {
   const [otpAccount, setOtpAccount] = useState('')
   const [reissueAccount, setReissueAccount] = useState('')
   const reissueLogs = useQuery({ queryKey: ['shop-admin-otp-reissue-log', reissuePage, reissueAccount], queryFn: async () => {
-    const { data, error } = await supabase.rpc('shop_admin_otp_reissue_log_filtered', { p_limit: pageSize, p_offset: reissuePage * pageSize, p_filters: { email: reissueAccount } })
+    const { data, error } = await supabase.rpc('shop_admin_otp_reissue_log_filtered', { p_limit: pageSize, p_offset: reissuePage * pageSize, p_filters: { q: reissueAccount } })
     if (error) throw error
     return (data ?? []) as ReissueEntry[]
   }, enabled: activeTab === 'logs' })
   const otpLogs = useQuery({ queryKey: ['shop-admin-totp-log', otpPage, otpAccount], queryFn: async () => {
-    const { data, error } = await supabase.rpc('shop_admin_totp_log_filtered', { p_limit: pageSize, p_offset: otpPage * pageSize, p_filters: { email: otpAccount } })
+    const { data, error } = await supabase.rpc('shop_admin_totp_log_filtered', { p_limit: pageSize, p_offset: otpPage * pageSize, p_filters: { q: otpAccount } })
     if (error) throw error
     return (data ?? []) as OtpEntry[]
   }, enabled: activeTab === 'logs' })
@@ -75,8 +75,8 @@ function Page() {
           <h2 className="text-xl font-bold">Log pengambilan OTP</h2>
           {otpLogs.isPending && <p role="status">Memuat log OTP…</p>}
           {otpLogs.isError && <p role="alert" className="text-greenroom-danger">Gagal memuat log OTP. <button type="button" className={button} onClick={() => void otpLogs.refetch()}>Coba lagi</button></p>}
-          <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Kode', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr><tr><th /><th /><th className="px-4 pb-3"><AccountFilter value={otpAccount} onChange={(email) => { setOtpPage(0); setOtpAccount(email) }} /></th><th colSpan={4} /></tr></thead>
+          <div className="mb-3"><AccountFilter value={otpAccount} onChange={(value) => { setOtpPage(0); setOtpAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Kode', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
             <tbody>{otpLogs.data?.map((entry) => <tr key={entry.id} className="border-t border-greenroom-border"><td className="whitespace-nowrap p-4" title={entry.taken_at}>{time.format(new Date(entry.taken_at))} WIB</td>
               <td className="p-4">{entry.order_code}</td><td className="p-4">{entry.account_email ?? '—'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td></tr>)}</tbody>
           </table>{otpLogs.data?.length === 0 && <p className="p-4 text-greenroom-muted">Tidak ada log OTP sesuai filter.</p>}</div>
@@ -88,8 +88,8 @@ function Page() {
           <h2 className="text-xl font-bold">Pengambilan OTP ulang</h2>
           {reissueLogs.isPending && <p role="status">Memuat log OTP ulang…</p>}
           {reissueLogs.isError && <p role="alert" className="text-greenroom-danger">Gagal memuat log OTP ulang. <button type="button" className={button} onClick={() => void reissueLogs.refetch()}>Coba lagi</button></p>}
-          <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
-            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Jenis', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr><tr><th /><th /><th className="px-4 pb-3"><AccountFilter value={reissueAccount} onChange={(email) => { setReissuePage(0); setReissueAccount(email) }} /></th><th colSpan={4} /></tr></thead>
+          <div className="mb-3"><AccountFilter value={reissueAccount} onChange={(value) => { setReissuePage(0); setReissueAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Waktu pengambilan (WIB)', 'Jenis', 'Akun', 'Nama', 'WhatsApp', 'Perangkat', 'Kota/kabupaten'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
             <tbody>{reissueLogs.data?.map((entry) => <tr key={entry.id} className="border-t border-greenroom-border"><td className="whitespace-nowrap p-4" title={entry.taken_at}>{time.format(new Date(entry.taken_at))} WIB</td>
               <td className="p-4">OTP ulang</td><td className="p-4">{entry.account_email ?? 'Akun dihapus'}</td><td className="p-4">{entry.buyer_name ?? '—'}</td><td className="p-4">{entry.buyer_phone ?? '—'}</td><td className="p-4">{entry.buyer_device ?? '—'}</td><td className="p-4">{entry.buyer_city ?? '—'}</td></tr>)}</tbody>
           </table>{reissueLogs.data?.length === 0 && <p className="p-4 text-greenroom-muted">Tidak ada log OTP ulang sesuai filter.</p>}</div>

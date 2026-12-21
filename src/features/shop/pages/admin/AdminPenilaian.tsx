@@ -15,7 +15,7 @@ function Page() {
   const [page, setPage] = useState(0)
   const [account, setAccount] = useState('')
   const feedback = useQuery({ queryKey: ['shop-admin-feedback', page, account], queryFn: async () => {
-    const { data, error } = await supabase.rpc('shop_admin_list_feedback_filtered', { p_limit: pageSize, p_offset: page * pageSize, p_filters: { email: account } })
+    const { data, error } = await supabase.rpc('shop_admin_list_feedback_filtered', { p_limit: pageSize, p_offset: page * pageSize, p_filters: { q: account } })
     if (error) throw error
     return (data ?? []) as Feedback[]
   } })
@@ -24,8 +24,8 @@ function Page() {
     <h1 className="mb-6 text-3xl font-extrabold">Penilaian pembeli</h1>
     {feedback.isPending && <p role="status">Memuat penilaian…</p>}
     {feedback.isError && <p role="alert" className="mb-4 text-greenroom-danger">Gagal memuat penilaian. <button type="button" className={button} onClick={() => void feedback.refetch()}>Coba lagi</button></p>}
-    <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm">
-      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Nama pembeli', 'Akun yang dipakai', 'Waktu (WIB)', 'Penilaian', 'Kritik dan saran'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr><tr><th /><th className="px-4 pb-3"><AccountFilter value={account} onChange={(email) => { setPage(0); setAccount(email) }} /></th><th colSpan={3} /></tr></thead>
+    <div className="mb-3"><AccountFilter value={account} onChange={(value) => { setPage(0); setAccount(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm">
+      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Nama pembeli', 'Akun yang dipakai', 'Waktu (WIB)', 'Penilaian', 'Kritik dan saran'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
       <tbody>{feedback.data?.map((entry) => <tr key={entry.id} className="border-t border-greenroom-border align-top">
         <td className="p-4">{entry.buyer_name ?? '—'}</td><td className="break-all p-4">{entry.account_email ?? 'Akun dihapus'}</td>
         <td className="whitespace-nowrap p-4" title={entry.submitted_at}>{time.format(new Date(entry.submitted_at))} WIB</td>

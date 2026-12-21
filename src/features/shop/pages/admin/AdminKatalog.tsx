@@ -93,6 +93,7 @@ export default function AdminKatalog() {
   const [saveError, setSaveError] = useState('')
   const [notice, setNotice] = useState('')
   const [filter, setFilter] = useState<'all' | 'visible' | 'hidden'>('all')
+  const [search, setSearch] = useState('')
   const [busy, setBusy] = useState(false)
   const objectUrls = useRef(new Set<string>())
 
@@ -117,7 +118,11 @@ export default function AdminKatalog() {
 
   useEffect(() => () => objectUrls.current.forEach((url) => URL.revokeObjectURL(url)), [])
 
-  const visibleProducts = products.filter((product) => filter === 'all' || product.is_active === (filter === 'visible'))
+  const query = search.trim().toLocaleLowerCase('id-ID')
+  const visibleProducts = products.filter((product) => (filter === 'all' || product.is_active === (filter === 'visible'))
+    && (!query || [product.name, product.category, product.description, product.terms, product.is_active ? 'tampil aktif' : 'draft nonaktif',
+      ...product.variants.flatMap((variant) => [variant.price, ...(variant.option_values ?? []), variant.is_active ? 'aktif' : 'nonaktif'])]
+      .join(' ').toLocaleLowerCase('id-ID').includes(query)))
   const currentIndex = sections.findIndex((item) => item.id === section)
   function catalogImage(product: CatalogProduct) {
     const path = images.find((image) => image.product_id === product.id && !image.variant_id)?.path ?? product.image_url
@@ -369,6 +374,7 @@ export default function AdminKatalog() {
     {!editorOpen ? <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-greenroom-border bg-white p-4">
         <div><strong className="text-greenroom-ink">Produk katalog</strong><p className="mt-1 text-sm text-greenroom-muted">{products.length} produk</p></div>
+        <input aria-label="Cari di semua kolom katalog" className={`${input} mt-0 max-w-md`} type="search" placeholder="Cari produk, kategori, opsi, harga, status…" value={search} onChange={(event) => setSearch(event.target.value)} />
         <div className="flex gap-2">{(['all', 'visible', 'hidden'] as const).map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={`min-h-10 rounded-xl px-3 text-sm font-bold ${filter === value ? 'bg-greenroom-primary text-white' : 'text-greenroom-muted hover:bg-greenroom-bg'}`}>{value === 'all' ? 'Semua' : value === 'visible' ? 'Tampil' : 'Draft'}</button>)}</div>
       </div>
       {notice && <p role="status" className="mb-4 rounded-xl bg-greenroom-tint p-3 text-sm text-greenroom-ink">{notice}</p>}

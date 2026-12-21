@@ -110,7 +110,7 @@ export default function AdminAkun() {
   const loadAccounts = useCallback(async () => {
     setAccountsPending(true)
     setAccountsError('')
-    const { data, error: rpcError } = await supabase.rpc('shop_admin_page_accounts_filtered', { p_limit: pageSize, p_offset: accountPage * pageSize, p_filters: { email: accountFilter } })
+    const { data, error: rpcError } = await supabase.rpc('shop_admin_page_accounts_filtered', { p_limit: pageSize, p_offset: accountPage * pageSize, p_filters: { q: accountFilter } })
     if (!mounted.current) return
     setAccountsPending(false)
     if (rpcError) { setAccountsError(rpcError.message); return }
@@ -120,7 +120,7 @@ export default function AdminAkun() {
   }, [accountPage, accountFilter])
   useEffect(() => { void loadUsage(); void loadAccounts() }, [loadUsage, loadAccounts])
   const loadLinks = useCallback(async () => {
-    const { data, error } = await supabase.rpc('shop_admin_page_delivery_links_filtered', { p_limit: pageSize, p_offset: linkPage * pageSize, p_filters: { email: linkFilter } })
+    const { data, error } = await supabase.rpc('shop_admin_page_delivery_links_filtered', { p_limit: pageSize, p_offset: linkPage * pageSize, p_filters: { q: linkFilter } })
     if (mounted.current) {
       if (error) setActionError('Gagal memuat tautan.')
       else {
@@ -293,7 +293,7 @@ export default function AdminAkun() {
       {linkCopied && <p role="status" className="mt-2 text-sm text-greenroom-primary">Kedua tautan berhasil disalin.</p>}</div>}
     <section className="mb-8"><h2 className="mb-3 text-xl font-bold">Tautan pengambilan akun</h2>
       <p className="mb-3 text-sm text-greenroom-muted">Pilih akun di daftar bawah, lalu tekan Buat tautan. Tautan pengambilan akun berlaku sekali. Tautan OTP pribadi bisa dipakai ulang.</p>
-      <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Kode', 'Akun', 'Nama tujuan', 'Dibuat', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-3">{heading}</th>)}</tr><tr><th /><th className="px-3 pb-3"><AccountFilter value={linkFilter} onChange={(email) => { setLinkPage(0); setLinkFilter(email) }} /></th><th colSpan={4} /></tr></thead>
+      <div className="mb-3"><AccountFilter value={linkFilter} onChange={(value) => { setLinkPage(0); setLinkFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Kode', 'Akun', 'Nama tujuan', 'Dibuat', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-3">{heading}</th>)}</tr></thead>
         <tbody>{deliveryLinks.map((link) => { const expired = !!link.expires_at && new Date(link.expires_at) <= new Date(); const status = link.delivery_cancelled_at ? 'Dibatalkan' : link.credentials_viewed_at ? 'Sudah dibuka' : expired ? 'Kedaluwarsa' : link.buyer_name ? 'Identitas terisi' : 'Belum dipakai'; return <tr key={link.id} className="border-t"><td className="p-3">{link.order_code}</td><td className="p-3">{link.account_email ?? 'Akun dihapus'}</td><td className="p-3">{link.recipient_name ?? '—'}</td><td className="p-3">{new Date(link.created_at).toLocaleDateString('id-ID')}</td><td className="p-3">{status}</td><td className="p-3"><button type="button" className={button} disabled={busy} onClick={() => { setOtp(null); void loadOtp(link) }}>Kelola OTP</button>{!expired && !link.delivery_cancelled_at && !link.credentials_viewed_at && <button type="button" className={button} disabled={busy} onClick={() => void cancelLink(link)}>Batalkan</button>}</td></tr> })}</tbody>
       </table>{!deliveryLinks.length && <p className="p-4 text-greenroom-muted">Tidak ada tautan sesuai filter.</p>}</div>
       <div className="mt-3 flex items-center gap-3"><button type="button" className={button} disabled={linkPage === 0} onClick={() => setLinkPage(linkPage - 1)}>Sebelumnya</button><span>Halaman {linkPage + 1} · Total {linkTotal}</span><button type="button" className={button} disabled={(linkPage + 1) * pageSize >= linkTotal} onClick={() => setLinkPage(linkPage + 1)}>Berikutnya</button></div></section>
@@ -304,8 +304,8 @@ export default function AdminAkun() {
       <button type="button" className={button} onClick={() => void loadAccounts()}>Coba lagi</button>
       <small className="w-full text-greenroom-muted">{accountsError}</small></div>}
     <p className="mb-3 text-sm text-greenroom-muted">Nonaktif hanya menghentikan alokasi baru; pesanan yang sudah berjalan tidak berubah.</p>
-    <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[580px] text-left text-sm">
-      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Email', 'Tautan dibuat', 'Akun dibuka', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr><tr><th className="px-4 pb-3"><AccountFilter value={accountFilter} onChange={(email) => { setAccountPage(0); setAccountFilter(email) }} /></th><th colSpan={4} /></tr></thead>
+    <div className="mb-3"><AccountFilter value={accountFilter} onChange={(value) => { setAccountPage(0); setAccountFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[580px] text-left text-sm">
+      <thead className="bg-greenroom-tint text-greenroom-muted"><tr>{['Email', 'Tautan dibuat', 'Akun dibuka', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
       <tbody>{accounts.map((account) => <tr key={account.id} className="border-t border-greenroom-border align-top">
         <td className="p-4 break-all">{account.email}</td>
         <td className="p-4">{usage[account.id]?.links_created ?? '—'}</td><td className="p-4">{usage[account.id]?.links_opened ?? '—'}</td>

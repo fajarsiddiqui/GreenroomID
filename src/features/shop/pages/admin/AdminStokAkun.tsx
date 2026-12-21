@@ -35,6 +35,7 @@ export default function AdminStokAkun() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
+  const [search, setSearch] = useState('')
 
   async function load() {
     setLoading(true); setError('')
@@ -148,9 +149,11 @@ export default function AdminStokAkun() {
       <button type="submit" className={primary} disabled={busy || loading || !variants.length}>{busy ? 'Menyimpan…' : 'Simpan akun ke stok'}</button>
     </form>
     <section className="overflow-x-auto rounded-2xl border border-greenroom-border bg-white">
-      <h2 className="p-5 text-xl font-bold">Akun yang terhubung ke katalog</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-5"><h2 className="text-xl font-bold">Akun yang terhubung ke katalog</h2><input aria-label="Cari stok di semua kolom" className="min-h-11 min-w-64 rounded-xl border border-greenroom-input-border bg-white px-3 text-sm" type="search" placeholder="Cari email, variasi, stok, status…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
       {loading ? <p role="status" className="px-5 pb-5">Memuat stok…</p> : <table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-greenroom-tint"><tr>{['Variasi katalog', 'Email', 'Stok terpakai / total', 'Sisa', 'Sandi', 'Authenticator', 'Status', 'Aksi'].map((label) => <th className="p-3" key={label}>{label}</th>)}</tr></thead><tbody>{accounts.map((account) => {
         const remaining = account.max_uses == null ? null : Math.max(0, account.max_uses - account.used_count)
+        const haystack = [account.product_name, ...account.option_values, account.email, account.used_count, account.max_uses ?? 'tak terbatas', remaining ?? 'tak terbatas', account.has_password ? 'sandi tersedia' : 'sandi tidak tersedia', account.has_totp ? 'authenticator tersedia' : 'authenticator tidak tersedia', account.is_active ? 'aktif' : 'nonaktif'].join(' ').toLocaleLowerCase('id-ID')
+        if (search.trim() && !haystack.includes(search.trim().toLocaleLowerCase('id-ID'))) return null
         return <tr key={account.id} className="border-t border-greenroom-border"><td className="p-3">{account.product_name ?? 'Produk'} · {account.option_values.join(' / ') || 'Produk utama'}</td><td className="p-3">{account.email}</td><td className="p-3">{account.used_count} / {account.max_uses ?? '∞'}</td><td className="p-3">{remaining ?? 'Tak terbatas'}</td><td className="p-3">{account.has_password ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.has_totp ? 'Tersedia' : 'Tidak tersedia'}</td><td className="p-3">{account.is_active ? 'Aktif' : 'Nonaktif'}</td><td className="p-3"><div className="flex flex-wrap gap-2"><button className={button} disabled={busy} type="button" onClick={() => openEdit(account)}>Edit</button><button className={button} disabled={busy || remaining === 0} type="button" onClick={() => { setAddingStock(account); setEditing(null); setAdditionalStock('1'); setError('') }}>Tambah stok</button><button className={button} disabled={busy} type="button" onClick={() => void toggle(account)}>{account.is_active ? 'Nonaktifkan' : 'Aktifkan'}</button><button className={`${button} border-greenroom-danger text-greenroom-danger`} disabled={busy} type="button" onClick={() => void remove(account)}>Hapus permanen</button></div></td></tr>
       })}</tbody></table>}
       {!loading && accounts.length === 0 && <p className="px-5 pb-5 text-greenroom-muted">Stok katalog baru masih kosong. Akun lama tetap berada di fitur Akun.</p>}

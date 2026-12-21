@@ -25,7 +25,7 @@ export default function AdminOtpUlang() {
   const [copied, setCopied] = useState(false)
   async function load() {
     const [accountResult, linkResult] = await Promise.all([
-      supabase.rpc('shop_admin_otp_eligible_accounts'), supabase.rpc('shop_admin_page_otp_reissues_filtered', { p_limit: pageSize, p_offset: page * pageSize, p_filters: { email: accountFilter } })
+      supabase.rpc('shop_admin_otp_eligible_accounts'), supabase.rpc('shop_admin_page_otp_reissues_filtered', { p_limit: pageSize, p_offset: page * pageSize, p_filters: { q: accountFilter } })
     ])
     if (accountResult.error || linkResult.error) { setError('Gagal memuat data OTP ulang.'); return }
     setAccounts((accountResult.data ?? []) as Account[])
@@ -66,8 +66,8 @@ export default function AdminOtpUlang() {
         <p className="my-3 break-all text-sm">{newLink}</p><button type="button" className={button} onClick={() => void navigator.clipboard.writeText(newLink).then(() => setCopied(true)).catch(() => setError('Gagal menyalin. Salin tautan secara manual.'))}>{copied ? 'Tersalin ✓' : 'Salin tautan'}</button></div>}
     </section>
     <h2 className="mb-3 text-xl font-bold">Riwayat tautan</h2>
-    <div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm">
-      <thead className="bg-greenroom-tint"><tr>{['Akun', 'Dibuat', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr><tr><th className="px-4 pb-3"><AccountFilter value={accountFilter} onChange={(email) => { setPage(0); setAccountFilter(email) }} /></th><th colSpan={3} /></tr></thead>
+    <div className="mb-3"><AccountFilter value={accountFilter} onChange={(value) => { setPage(0); setAccountFilter(value) }} /></div><div className="overflow-x-auto rounded-greenroom-card border border-greenroom-border bg-white"><table className="w-full min-w-[700px] text-left text-sm">
+      <thead className="bg-greenroom-tint"><tr>{['Akun', 'Dibuat', 'Status', 'Aksi'].map((heading) => <th key={heading} className="p-4">{heading}</th>)}</tr></thead>
       <tbody>{links.map((link) => {
         const expired = !!link.expires_at && new Date(link.expires_at).getTime() <= Date.now()
         const status = link.taken_at ? `Diambil ${date(link.taken_at)}` : expired ? 'Kedaluwarsa' : link.cancelled_at ? 'Dibatalkan' : link.bound_at ? 'Identitas terisi' : 'Belum dipakai'
